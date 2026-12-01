@@ -4,7 +4,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Copy } from "lucide-react";
 import { Card, DocumentNumberCard, ErrorBanner, Field, FormActions, Input, PageHeader, Select, useToast } from "@/shared/components";
 import { Button } from "../components/ActionButton";
-import { api } from "@/shared/api/client";
+import { getEvery } from "@/shared/api/listEvery";
 import { fmtDate, todayIst } from "@/shared/datetime";
 import { poApi } from "../api";
 import { blankLine, LinePicker, type DraftLine } from "../components/LinePicker";
@@ -117,9 +117,7 @@ export function POFormPage() {
       // Material suppliers only. The vendor master holds the logistics partners too —
       // a carrier IS a vendor — but a purchase order for goods is never placed on a
       // courier, and the transport leg has its own document.
-      api.get<{ items: MasterVendor[] }>("/api/vendors", {
-        params: { size: 200, is_active: true, kind: "MATERIAL" },
-      }).then((r) => r.data.items),
+      getEvery<MasterVendor>("/api/vendors", { is_active: true, kind: "MATERIAL" }),
   });
   // The copied vendor may sit outside the one page of the master the Select holds;
   // without its own option the box would render empty while a vendor is chosen.

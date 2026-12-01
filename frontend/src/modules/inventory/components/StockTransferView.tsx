@@ -11,6 +11,7 @@ import {
 } from "@/shared/documentNumber";
 import { useAuth } from "@/shared/auth/AuthContext";
 import { fmtDate } from "@/shared/datetime";
+import { listEvery } from "@/shared/api/listEvery";
 import { TransferAcknowledgements } from "./TransferAcknowledgements";
 import { ReportLedgerPage } from "@/modules/reports";
 import { FilterBar, FilterMenu } from "./FilterBar";
@@ -591,7 +592,10 @@ function NewStoSheet({ onClose, onCreated }: { onClose: () => void; onCreated: (
   const { data: warehouses = [] } = useQuery({ queryKey: ["warehouses"], queryFn: getWarehouses });
   const stock = useQuery({
     queryKey: ["stock-transfer", "source-stock", fromId],
-    queryFn: () => getStockBalances({ warehouse_id: Number(fromId), size: 500 } as any),
+    queryFn: async () => ({
+      items: await listEvery((p) =>
+        getStockBalances({ warehouse_id: Number(fromId), ...p } as any)),
+    }),
     enabled: !!fromId,
   });
   // Where this point may send to is SERVED — same level, same parent, in scope — so

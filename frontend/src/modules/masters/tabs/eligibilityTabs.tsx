@@ -4,7 +4,7 @@ import { AlertTriangle, Check, Search, Users } from "lucide-react";
 import { Button } from "@heroui/react";
 import { Card, ErrorBanner, Select } from "@/shared/components";
 import { itemEligibilityAssignments, itemEligibilityScopes, mastersApi,
-         setItemEligibilityAssignments } from "../api";
+         setItemEligibilityAssignments, listEvery } from "../api";
 import type { Option } from "../components/MasterCrud";
 
 /**
@@ -106,8 +106,8 @@ export function ItemEligibilityTab({ items }: { items: Option[] }) {
   // that is untagged today is open to everyone, and ticking it here is what closes it.
   const tagged = useQuery({
     queryKey: ["masters", "item-eligibility", "tagged-ids"],
-    queryFn: () => mastersApi.itemEligibility.list({ size: 500 })
-      .then((page) => new Set(page.items
+    queryFn: () => listEvery(mastersApi.itemEligibility.list)
+      .then((rows) => new Set(rows
         .filter((row) => row.is_active)
         .map((row) => row.item_id))),
     staleTime: 60_000,

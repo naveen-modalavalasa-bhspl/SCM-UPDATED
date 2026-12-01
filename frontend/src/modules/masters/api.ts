@@ -1,6 +1,8 @@
 import type { ContainerUsage } from "@/shared/packing";
 import type { ContainerUsageView } from "./types";
 import { api } from "@/shared/api/client";
+import { listEvery } from "@/shared/api/listEvery";
+export { listEvery };
 import type { Paginated } from "@/shared/types";
 import type {
   MasterVendorCategory, MasterPaymentTerm,
@@ -424,7 +426,8 @@ export const mastersApi = {
    *  reaching into that module's client would couple the two, so this is a plain
    *  fetch through the shared HTTP client instead. */
   userGroups: () =>
-    api.get<Paginated<{ id: number; code: string; name: string }>>(
-      "/api/rbac/groups", { params: { size: 300 } },
-    ).then((r) => r.data.items),
+    listEvery((params) =>
+      api.get<Paginated<{ id: number; code: string; name: string }>>(
+        "/api/rbac/groups", { params },
+      ).then((r) => r.data)),
 };

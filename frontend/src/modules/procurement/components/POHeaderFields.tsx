@@ -2,6 +2,7 @@ import { useState, type ReactNode } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Field, Input, Select } from "@/shared/components";
 import { api } from "@/shared/api/client";
+import { getEvery } from "@/shared/api/listEvery";
 import type { POHeader, PurchaseOrder } from "../types";
 import type { MasterPaymentTerm } from "@/modules/masters/types";
 import { PaymentPlanPreview } from "@/modules/masters/components/PaymentPlanEditor";
@@ -261,8 +262,7 @@ export function AddressesTermsCards({
   const { data: terms = [] } = useQuery({
     queryKey: ["po-payment-terms"],
     queryFn: () =>
-      api.get<{ items: PaymentTermRow[] }>("/api/payment-terms", { params: { size: 300 } })
-        .then((r) => r.data.items.filter((t) => t.is_active)),
+      getEvery<PaymentTermRow>("/api/payment-terms").then((rows) => rows.filter((t) => t.is_active)),
   });
   const pickedTerm = terms.find((t) => String(t.id) === String(value.paymentTermId));
 
@@ -421,9 +421,7 @@ export function POHeaderFields({
   const { data: projects = [] } = useQuery({
     queryKey: ["po-projects"],
     queryFn: () =>
-      api.get<{ items: NamedRow[] }>("/api/projects", {
-        params: { size: 200, is_active: true },
-      }).then((r) => r.data.items),
+      getEvery<NamedRow>("/api/projects", { is_active: true }),
   });
 
   const legacy = Boolean(value.legacy);

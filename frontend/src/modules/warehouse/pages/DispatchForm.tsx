@@ -1,3 +1,4 @@
+import { listEveryPage } from "@/shared/api/listEvery";
 import { useMemo, useState } from "react";
 import { useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -223,7 +224,7 @@ export default function DispatchForm() {
               <Lookup
                 name="ready-consignments"
                 load={async () => {
-                  const page = await listConsignments({ size: 100, status: "PACKED" });
+                  const page = await listEveryPage(listConsignments, { status: "PACKED" });
                   return page.items.map((row) => ({
                     id: row.id,
                     code: row.dispatch_no,
