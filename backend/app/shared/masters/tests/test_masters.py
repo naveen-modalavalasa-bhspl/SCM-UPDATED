@@ -65,9 +65,15 @@ def test_generated_item_code_rejects_an_incomplete_category_path():
         build_item_code("1010", 1)
 
 
-def test_a_category_runs_out_after_999_items():
-    with pytest.raises(ValidationError, match="999"):
-        build_item_code("101010", 1000)
+def test_the_series_grows_to_four_digits_after_999():
+    assert build_item_code("101010", 999) == "101010-999"
+    assert build_item_code("101010", 1000) == "101010-1000"
+    assert build_item_code("101010", 9999) == "101010-9999"
+
+
+def test_a_category_runs_out_after_9999_items():
+    with pytest.raises(ValidationError, match="9999"):
+        build_item_code("101010", 10000)
 
 
 async def item_payload(client, admin, *, name="Bolt"):
