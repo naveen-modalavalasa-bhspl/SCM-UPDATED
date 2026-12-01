@@ -161,6 +161,11 @@ const toLedger = (r: MovementRow): StockLedgerItem => ({
  * and Stock Ledger offered a lab technician all 200 locations and then returned no
  * rows for 199 of them. This one returns exactly the points the login's data scope
  * covers, so the filter and the grid agree. */
+/** Projects the stock-balance filter offers: the master, since a balance row carries
+ *  only the project's id. */
+export const getProjects = () =>
+  getEvery<{ id: number; code: string; name: string }>("/api/projects");
+
 export const getWarehouses = () =>
   api
     .get<WarehouseOption[]>("/api/warehouse/options/warehouses")
@@ -336,6 +341,7 @@ export const getStockBalances = (params?: StockBalanceFilter) =>
       params: clean({
         item_id: params?.item_id,
         warehouse_id: params?.warehouse_id,
+        project_id: params?.project_id,
         category_id: params?.category_id,
         search: params?.search?.trim(),
         batch_no: params?.batch_no?.trim(),
@@ -360,6 +366,7 @@ export const getStockGroups = (params?: StockBalanceFilter) =>
       params: clean({
         item_id: params?.item_id,
         warehouse_id: params?.warehouse_id,
+        project_id: params?.project_id,
         category_id: params?.category_id,
         search: params?.search?.trim(),
         batch_no: params?.batch_no?.trim(),
@@ -402,6 +409,7 @@ export const getStockSummary = (params?: StockBalanceFilter) =>
       params: clean({
         item_id: params?.item_id,
         warehouse_id: params?.warehouse_id,
+        project_id: params?.project_id,
         category_id: params?.category_id,
         search: params?.search?.trim(),
         batch_no: params?.batch_no?.trim(),
@@ -872,6 +880,7 @@ export const getMyStockingPoints = () =>
 
 export const inventoryApi = {
   getWarehouses,
+  getProjects,
   getCatalogItems,
   getVendors,
   getStockBalances,
