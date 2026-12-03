@@ -5,7 +5,7 @@ vi.mock("@/shared/api/client", () => ({
 }));
 
 import { api } from "@/shared/api/client";
-import { inventoryApi } from "../api";
+import { getStockGroups, getStockSummary, inventoryApi } from "../api";
 
 const mockGet = api.get as unknown as ReturnType<typeof vi.fn>;
 const mockPost = api.post as unknown as ReturnType<typeof vi.fn>;
@@ -24,6 +24,25 @@ describe("inventory api", () => {
     mockGet.mockResolvedValueOnce(page([]));
     await inventoryApi.getStockBalances();
     expect(mockGet).toHaveBeenCalledWith("/api/stock", expect.anything());
+  });
+
+  it("sends the project filter to the list, the grouped list and the summary", async () => {
+    mockGet.mockResolvedValue(page([]));
+    await inventoryApi.getStockBalances({ project_id: 22 });
+    await getStockGroups({ project_id: 22 });
+    await getStockSummary({ project_id: 22 });
+    for (const call of mockGet.mock.calls) {
+      expect(call[1].params.project_id).toBe(22);
+    }
+  });
+
+  it('keeps project 0 ("no project") but drops an empty project', async () => {
+    mockGet.mockResolvedValue(page([]));
+    await inventoryApi.getStockBalances({ project_id: "0" });
+    expect(mockGet.mock.calls[0][1].params.project_id).toBe("0");
+    mockGet.mockClear();
+    await inventoryApi.getStockBalances({ project_id: "" });
+    expect(mockGet.mock.calls[0][1].params).not.toHaveProperty("project_id");
   });
 
   it("maps stk_balance columns onto the shape the views read", async () => {

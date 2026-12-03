@@ -1,4 +1,4 @@
-import { getAllPages } from "@/shared/api/fetchAll";
+import { getEvery } from "@/shared/api/listEvery";
 import { useQuery } from "@tanstack/react-query";
 import { Warehouse } from "lucide-react";
 import { Field } from "@/shared/components";
@@ -33,7 +33,7 @@ export function PODeliverTo({ value, onChange, disabled = false, required = fals
     queryKey: ["org-warehouses", "all"],
     enabled: !disabled,
     queryFn: () =>
-      getAllPages<NamedRow>("/api/warehouses", { is_active: true, kind: "SHIPMENT_ADDRESS" }),
+      getEvery<NamedRow>("/api/warehouses", { is_active: true, kind: "SHIPMENT_ADDRESS" }),
   });
   // The chosen warehouse may not be on this page of results — keep its option drawn.
   const selected = warehouses.find((w) => w.id === value.warehouseId);

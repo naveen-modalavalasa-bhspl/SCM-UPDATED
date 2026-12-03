@@ -1,6 +1,6 @@
 /** How many options a dropdown DRAWS at once.
  *
- *  Every row is loaded (`fetchAllPages`) and every row is searchable — this only
+ *  Every row is loaded (`listEvery`) and every row is searchable — this only
  *  bounds what is put in the DOM. 983 warehouses drawn as 983 list items is a dropdown
  *  that takes a second to open on a site laptop and freezes on a phone, and nobody
  *  scrolls past the first screenful anyway: they type. */

@@ -4,7 +4,7 @@ import { Switch } from "@heroui/react";
 import { ChevronRight, Layers, Plus, Tag, Trash2, X } from "lucide-react";
 import { Button, Can, ErrorBanner, Select } from "@/shared/components";
 import { useAuth } from "@/shared/auth/AuthContext";
-import { mastersApi } from "../api";
+import { listEvery, mastersApi } from "../api";
 import type { MasterItemCombination } from "../types";
 
 /**
@@ -32,16 +32,16 @@ export function ItemBrandsPanel({ itemId, draft, onDraft }: {
 
   const brands = useQuery({
     queryKey: ["masters", "brands", "all"],
-    queryFn: () => mastersApi.brands.listAll().then((rows) => rows.filter((b) => b.is_active)),
+    queryFn: () => listEvery(mastersApi.brands.list).then((rows) => rows.filter((b) => b.is_active)),
   });
   const variants = useQuery({
     queryKey: ["masters", "brand-variants", "all"],
-    queryFn: () => mastersApi.brandVariants.listAll().then((rows) => rows.filter((v) => v.is_active)),
+    queryFn: () => listEvery(mastersApi.brandVariants.list).then((rows) => rows.filter((v) => v.is_active)),
     enabled: !!itemId,
   });
   const models = useQuery({
     queryKey: ["masters", "brand-models", "all"],
-    queryFn: () => mastersApi.brandModels.listAll().then((rows) => rows.filter((m) => m.is_active)),
+    queryFn: () => listEvery(mastersApi.brandModels.list).then((rows) => rows.filter((m) => m.is_active)),
     enabled: !!itemId,
   });
   const combos = useQuery({

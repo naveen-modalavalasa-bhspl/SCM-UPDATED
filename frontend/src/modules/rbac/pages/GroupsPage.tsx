@@ -1,4 +1,4 @@
-import { fetchAllPages, asPage } from "@/shared/api/fetchAll";
+import { listEveryPage } from "@/shared/api/listEvery";
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
@@ -34,7 +34,7 @@ export function GroupsPage() {
 
   const groups = useQuery({
     queryKey: ["rbac", "groups"],
-    queryFn: () => fetchAllPages(rbacApi.groups.list).then(asPage),
+    queryFn: () => listEveryPage(rbacApi.groups.list),
   });
   const roles = useQuery({ queryKey: ["rbac", "roles"], queryFn: rbacApi.roles });
   const hcmRoles = useQuery({ queryKey: ["rbac", "hcm-roles"], queryFn: rbacApi.hcmRoles });

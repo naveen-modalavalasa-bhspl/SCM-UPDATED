@@ -26980,21 +26980,7 @@ async def run_report(db: AsyncSession, key: str, *, warehouse_id: int | None = N
 # Options (lookups the forms need)
 # ---------------------------------------------------------------------------
 
-# How many rows a picker is sent. These used to be one LOOKUP_LIMIT of 200, and a
-# dropdown that stops at row 200 hides item 201 with nothing on screen saying the list
-# was cut (QA-5, BUG_0013/16/17). Every option endpoint orders by an indexed column and
-# does its per-row work in memory over grouped reads, so a few thousand rows is one
-# short request; the dropdown draws only the first matches (`optionWindow`) and
-# filters the rest as the user types.
-#
-# Masters (items, vendors, bins, batches, people, projects, vehicles, carriers): all of
-# them — 5,000 is past every master on the live data (983 warehouses is the largest).
-MASTER_LOOKUP_LIMIT = 5000
-# Open documents (orders still owed, issues waiting, consignments inbound): these are
-# filtered to what is still actionable, so 1,000 open at once is already a backlog.
-DOCUMENT_LOOKUP_LIMIT = 1000
-# Kept for anything outside this module that imported the old name.
-LOOKUP_LIMIT = DOCUMENT_LOOKUP_LIMIT
+LOOKUP_LIMIT = 1000
 # One grouped consignment is one lorry-load of issues, not a batch job. Well past any
 # real delivery, and small enough that a save stays one short request.
 MAX_ISSUES_PER_CONSIGNMENT = 50
@@ -27094,7 +27080,7 @@ async def item_options(db: AsyncSession, search: str | None = None, *,
             # widening is how the picker got misleading in the first place.
             stmt = stmt.where(Item.id.in_(held.keys() or {0}))
 
-    rows = (await db.execute(stmt.order_by(Item.code).limit(MASTER_LOOKUP_LIMIT))).scalars().all()
+    rows = (await db.execute(stmt.order_by(Item.code).limit(LOOKUP_LIMIT))).scalars().all()
     # How many decimals each row's unit allows — the same rule `_apply_issue_lines`
     # enforces on save (SCM_0080). Served here so the issue form can stop a
     # fractional quantity being TYPED for a whole-unit item, rather than only
@@ -27126,7 +27112,7 @@ async def vendor_options(db: AsyncSession, search: str | None = None) -> list[di
     if search:
         like = f"%{search}%"
         stmt = stmt.where(or_(Vendor.code.ilike(like), Vendor.name.ilike(like)))
-    rows = (await db.execute(stmt.order_by(Vendor.name).limit(MASTER_LOOKUP_LIMIT))).scalars().all()
+    rows = (await db.execute(stmt.order_by(Vendor.name).limit(LOOKUP_LIMIT))).scalars().all()
     return [{"id": r.id, "code": r.code, "name": r.name} for r in rows]
 
 
@@ -27302,7 +27288,7 @@ async def bin_options(db: AsyncSession, warehouse_id: int, search: str | None = 
     if search:
         like = f"%{search}%"
         stmt = stmt.where(or_(Bin.code.ilike(like), Bin.name.ilike(like)))
-    rows = (await db.execute(stmt.distinct().order_by(Bin.code).limit(MASTER_LOOKUP_LIMIT))).scalars().all()
+    rows = (await db.execute(stmt.distinct().order_by(Bin.code).limit(LOOKUP_LIMIT))).scalars().all()
     index = await _location_index(db, warehouse_id)
     out = []
     for r in rows:
@@ -27353,7 +27339,7 @@ async def batch_options(
         stmt = stmt.where(Stock.bin_id == bin_id)
     rows = (await db.execute(
         stmt.order_by(m.Batch.expiry_date.is_(None), m.Batch.expiry_date)
-        .limit(MASTER_LOOKUP_LIMIT)
+        .limit(LOOKUP_LIMIT)
     )).scalars().all()
     return [{"id": row.id, "code": row.batch_no, "name": row.batch_no} for row in rows]
 
@@ -27493,7 +27479,7 @@ async def po_options(db: AsyncSession, search: str | None = None, warehouse_id: 
     if search:
         stmt = stmt.where(PurchaseOrder.po_no.ilike(f"%{search}%"))
     rows = (await db.execute(
-        stmt.order_by(PurchaseOrder.id.desc()).limit(DOCUMENT_LOOKUP_LIMIT))).all()
+        stmt.order_by(PurchaseOrder.id.desc()).limit(LOOKUP_LIMIT))).all()
     return [{"id": po_id, "code": po_no, "name": vendor_name or po_no}
             for po_id, po_no, vendor_name in rows]
 
@@ -27581,7 +27567,7 @@ async def receipt_options(
             m.Receipt.vendor_name.ilike(like),
         ))
     rows = (await db.execute(
-        stmt.order_by(m.Receipt.id.desc()).limit(DOCUMENT_LOOKUP_LIMIT))).scalars().all()
+        stmt.order_by(m.Receipt.id.desc()).limit(LOOKUP_LIMIT))).scalars().all()
     return [{
         "id": r.id,
         "code": (
@@ -27639,7 +27625,7 @@ async def incoming_dispatch_options(
             m.Dispatch.lr_no.ilike(like),
         ))
     rows = (await db.execute(
-        stmt.order_by(m.Dispatch.id.desc()).limit(DOCUMENT_LOOKUP_LIMIT))).scalars().all()
+        stmt.order_by(m.Dispatch.id.desc()).limit(LOOKUP_LIMIT))).scalars().all()
     return [{
         "id": r.id,
         "code": r.dispatch_no,
@@ -27877,7 +27863,7 @@ async def indent_options(
         stmt = stmt.where(Reservation.warehouse_id == warehouse_id)
     if search:
         stmt = stmt.where(Indent.indent_no.ilike(f"%{search}%"))
-    rows = (await db.execute(stmt.order_by(Indent.id.desc()).limit(DOCUMENT_LOOKUP_LIMIT))).scalars().all()
+    rows = (await db.execute(stmt.order_by(Indent.id.desc()).limit(LOOKUP_LIMIT))).scalars().all()
     
     if warehouse_id is not None:
         peers = await _same_tier_warehouse_ids(db, warehouse_id)
@@ -28026,7 +28012,7 @@ async def sto_issue_options(
                               StockTransferOrder.to_warehouse_name.ilike(like),
                               StockTransferOrder.str_no.ilike(like)))
     rows = (await db.execute(
-        stmt.order_by(StockTransferOrder.id.desc()).limit(DOCUMENT_LOOKUP_LIMIT))).all()
+        stmt.order_by(StockTransferOrder.id.desc()).limit(LOOKUP_LIMIT))).all()
     return [{
         "id": order.id, "sto_no": order.sto_no,
         "kind": "STR" if order.str_id else "DIRECT", "str_no": order.str_no,
@@ -28390,7 +28376,7 @@ async def inspectable_issue_options(db: AsyncSession,
     if search:
         stmt = stmt.where(m.MaterialIssue.issue_no.ilike(f"%{search}%"))
     rows = (await db.execute(
-        stmt.order_by(m.MaterialIssue.id.desc()).limit(DOCUMENT_LOOKUP_LIMIT)
+        stmt.order_by(m.MaterialIssue.id.desc()).limit(LOOKUP_LIMIT)
     )).scalars().all()
     return [
         {
@@ -28496,7 +28482,7 @@ async def issue_options(db: AsyncSession, search: str | None = None, *,
     if search:
         stmt = stmt.where(m.MaterialIssue.issue_no.ilike(f"%{search}%"))
     rows = (await db.execute(
-        stmt.order_by(m.MaterialIssue.id.desc()).limit(DOCUMENT_LOOKUP_LIMIT)
+        stmt.order_by(m.MaterialIssue.id.desc()).limit(LOOKUP_LIMIT)
     )).scalars().all()
     if destination_warehouse_id:
         points = await _requesting_points(db, list(rows))
@@ -28535,7 +28521,7 @@ async def returnable_issue_options(
     if search:
         stmt = stmt.where(m.MaterialIssue.issue_no.ilike(f"%{search}%"))
     rows = (await db.execute(
-        stmt.order_by(m.MaterialIssue.id.desc()).limit(DOCUMENT_LOOKUP_LIMIT)
+        stmt.order_by(m.MaterialIssue.id.desc()).limit(LOOKUP_LIMIT)
     )).scalars().all()
     return [{
         "id": row.id,
@@ -28887,7 +28873,7 @@ async def employee_options(db: AsyncSession, search: str | None = None) -> list[
         stmt = stmt.where(or_(HcmEmployee.full_name.ilike(like),
                               HcmEmployee.emp_code.ilike(like)))
     rows = (await db.execute(
-        stmt.order_by(HcmEmployee.full_name).limit(MASTER_LOOKUP_LIMIT))).scalars().all()
+        stmt.order_by(HcmEmployee.full_name).limit(LOOKUP_LIMIT))).scalars().all()
     return [{"id": r.id, "code": r.emp_code, "name": r.full_name} for r in rows]
 
 
@@ -29117,14 +29103,14 @@ async def project_options(db: AsyncSession, search: str | None = None) -> list[d
     if search:
         like = f"%{search}%"
         stmt = stmt.where(or_(Project.code.ilike(like), Project.name.ilike(like)))
-    rows = (await db.execute(stmt.order_by(Project.name).limit(MASTER_LOOKUP_LIMIT))).scalars().all()
+    rows = (await db.execute(stmt.order_by(Project.name).limit(LOOKUP_LIMIT))).scalars().all()
     return [{"id": r.id, "code": r.code, "name": r.name} for r in rows]
 
 
 async def department_options(db: AsyncSession) -> list[dict]:
     from app.platform.hcm.models import HcmDepartment
     rows = (await db.execute(
-        select(HcmDepartment).order_by(HcmDepartment.name).limit(MASTER_LOOKUP_LIMIT))).scalars().all()
+        select(HcmDepartment).order_by(HcmDepartment.name).limit(LOOKUP_LIMIT))).scalars().all()
     return [{"id": r.id, "code": getattr(r, "code", None), "name": r.name} for r in rows]
 
 
@@ -29142,7 +29128,7 @@ async def vehicle_options(db: AsyncSession, search: str | None = None) -> list[d
            "ORDER BY vehicle_number LIMIT :limit")
     try:
         rows = (await db.execute(text(sql), {
-            "search": search, "like": f"%{search or ''}%", "limit": MASTER_LOOKUP_LIMIT})).all()
+            "search": search, "like": f"%{search or ''}%", "limit": LOOKUP_LIMIT})).all()
     except Exception:  # noqa: BLE001 - the table belongs to another team and may not exist yet
         logger.warning("trn_vehicles is not available; the vehicle dropdown will be empty")
         return []
@@ -29158,7 +29144,7 @@ async def carrier_options(db: AsyncSession, search: str | None = None) -> list[d
            "ORDER BY name LIMIT :limit")
     try:
         rows = (await db.execute(text(sql), {
-            "search": search, "like": f"%{search or ''}%", "limit": MASTER_LOOKUP_LIMIT})).all()
+            "search": search, "like": f"%{search or ''}%", "limit": LOOKUP_LIMIT})).all()
     except Exception:  # noqa: BLE001
         logger.warning("trn_carriers is not available; the carrier dropdown will be empty")
         return []

@@ -1,5 +1,5 @@
 import { errorMessage } from "@/shared/api/errors";
-import { fetchAllPages, asPage } from "@/shared/api/fetchAll";
+import { listEveryPage } from "@/shared/api/listEvery";
 import { useEffect, useMemo, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -215,14 +215,14 @@ export default function ReturnFormPage() {
   const { data: stockPage } = useQuery({
     queryKey: ["returns", "my-stock", pickedIndentId],
     queryFn: () =>
-      fetchAllPages(returnsApi.myStock, pickedIndentId ? { indent_id: pickedIndentId } : {}).then(asPage),
+      listEveryPage(returnsApi.myStock, pickedIndentId ? { indent_id: pickedIndentId } : {}),
     enabled: indentAnswered,
   });
 
-  // The raiser's own indents, past approval — every one of them, paged through.
+  // The raiser's own indents, past approval: every page, since a picker cannot paginate.
   const { data: indentPage } = useQuery({
     queryKey: ["returns", "indent-options"],
-    queryFn: () => fetchAllPages(returnsApi.indents).then(asPage),
+    queryFn: () => listEveryPage(returnsApi.indents),
   });
 
   const { data: existing } = useQuery({

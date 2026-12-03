@@ -2,7 +2,7 @@ import { Truck } from "lucide-react";
 import { PageHeader } from "@/shared/components";
 import { MasterCrud } from "@/modules/masters/components/MasterCrud";
 import { Active, Code } from "@/modules/masters/tabs/common";
-import { mastersApi } from "@/modules/masters/api";
+import { listEvery, mastersApi } from "@/modules/masters/api";
 import type { VehicleTypeMaster } from "@/modules/masters/types";
 
 /**
@@ -55,7 +55,7 @@ export function LogisticsMastersPage() {
             <div className="text-xs text-muted">{capacity(r)}</div>
           </div>
         )}
-        fetchList={(search) => api.listAll({ search })}
+        fetchList={(search) => listEvery(api.list, { search })}
         fields={[
           { key: "code", label: "Code", required: true, ...CODE_RULE },
           { key: "name", label: "Vehicle type", required: true, maxLength: 200 },

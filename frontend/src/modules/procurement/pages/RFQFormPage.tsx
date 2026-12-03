@@ -1,4 +1,4 @@
-import { getAllPages } from "@/shared/api/fetchAll";
+import { getEvery } from "@/shared/api/listEvery";
 import { useEffect, useMemo, useState } from "react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -101,7 +101,7 @@ export function RFQFormPage() {
       // for gauze and syringes goes to whoever can supply either. The same rule is
       // checked again on save; this only decides what is offered.
       // Every mapped supplier, paged through: a first page of 50 hid the rest (QA-5).
-      const rows = await getAllPages<MasterVendor>("/api/vendors", {
+      const rows = await getEvery<MasterVendor>("/api/vendors", {
         search: vendorSearch || undefined, is_active: true,
         kind: "MATERIAL", item_ids: String(itemId),
       });

@@ -1,4 +1,4 @@
-import { mastersApi } from "../api";
+import { listEvery, mastersApi } from "../api";
 import { MasterCrud } from "../components/MasterCrud";
 import type { FormField, Option } from "../components/MasterCrud";
 import type {
@@ -115,7 +115,7 @@ export function ItemGroupsTab({ items }: { items: Option[] }) {
           </div>
         )}
         fetchList={(search) =>
-          mastersApi.itemGroups.listAll({ search })}
+          listEvery(mastersApi.itemGroups.list, { search })}
         fields={[
           { key: "group_id", label: "User group", type: "select", options: groupOpts,
             required: true },
@@ -181,7 +181,7 @@ export function BomsTab({ projects }: { projects: Option[] }) {
             <div className="text-xs"><Validity row={r} /></div>
           </div>
         )}
-        fetchList={(search) => mastersApi.boms.listAll({ search })}
+        fetchList={(search) => listEvery(mastersApi.boms.list, { search })}
         fields={[
           { key: "code", label: "Code", required: true, maxLength: 50,
             pattern: /^[A-Za-z0-9-]+$/,
@@ -229,7 +229,7 @@ export function BomGroupsTab() {
   const mayManage = can("master.bom.manage");
   const boms = useQuery({
     queryKey: ["masters", "boms", "all"],
-    queryFn: () => mastersApi.boms.listAll(),
+    queryFn: () => listEvery(mastersApi.boms.list),
     enabled: mayManage,
   });
   const profiles = useQuery({
@@ -292,7 +292,7 @@ export function BomGroupsTab() {
           </div>
         )}
         fetchList={(search) =>
-          mastersApi.bomGroups.listAll({ search })}
+          listEvery(mastersApi.bomGroups.list, { search })}
         fields={[
           { key: "profile_key", label: "Job profile", type: "select",
             options: profileOpts, required: true,
@@ -349,15 +349,15 @@ export function BomLines() {
   const [error, setError] = useState<string | null>(null);
   const boms = useQuery({
     queryKey: ["masters", "boms", "all"],
-    queryFn: () => mastersApi.boms.listAll(),
+    queryFn: () => listEvery(mastersApi.boms.list),
   });
   const items = useQuery({
     queryKey: ["masters", "items", "all"],
-    queryFn: () => mastersApi.items.listAll(),
+    queryFn: () => listEvery(mastersApi.items.list),
   });
   const existingItems = useQuery({
     queryKey: ["masters", "bom-items-" + bomId, ""],
-    queryFn: () => mastersApi.bomItems.listAll({ bom_id: Number(bomId) }),
+    queryFn: () => listEvery(mastersApi.bomItems.list, { bom_id: Number(bomId) }),
     enabled: Boolean(bomId),
   });
   const bomOpts: Option[] = (boms.data ?? [])
@@ -538,7 +538,7 @@ export function BomLines() {
               <div className="text-xs text-muted">{r.quantity} {r.uom_code}</div>
             </div>
           )}
-          fetchList={() => mastersApi.bomItems.listAll({ bom_id: Number(bomId) })}
+          fetchList={() => listEvery(mastersApi.bomItems.list, { bom_id: Number(bomId) })}
           fields={[
             { key: "item_id", label: "Item", type: "select", options: itemOpts,
               required: true },

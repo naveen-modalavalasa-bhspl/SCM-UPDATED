@@ -1,4 +1,4 @@
-import { getAllPages } from "@/shared/api/fetchAll";
+import { api } from "@/shared/api/client";
 import { useEffect, useMemo, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -9,7 +9,7 @@ import { useAuth } from "@/shared/auth/AuthContext";
 import {
   HierarchyLadder, USAGES, USAGE_LABEL, usePackOptions, type ContainerUsage, type PackHierarchy,
 } from "@/shared/packing";
-import { mastersApi } from "../api";
+import { listEvery, mastersApi } from "../api";
 import { ItemPackHierarchies } from "../components/ItemMasterTab";
 import type { ContainerUsageRow } from "../types";
 
@@ -36,7 +36,9 @@ function useItemParam(): [number | "", (id: number | "") => void] {
 function useItems() {
   return useQuery({
     queryKey: ["masters", "items", "picker"],
-    queryFn: () => getAllPages<ItemRow>("/api/items"),
+    queryFn: () => listEvery((params) =>
+      api.get<{ items: ItemRow[]; total: number }>("/api/items", { params })
+        .then((r) => r.data)),
     staleTime: 60_000,
   });
 }

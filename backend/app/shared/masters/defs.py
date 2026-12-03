@@ -88,19 +88,25 @@ def build_item_prefix(category_path: str) -> str:
 
 
 def build_item_code(category_path: str, serial: int) -> str:
-    """The full item code: the category path, then a three-digit series."""
-    if not 1 <= serial <= 999:
+    """The full item code: the category path, then a series of 3 digits (zero-padded,
+    101010-001) that grows to 4 from 1000 (101010-1000). Existing codes are never
+    rewritten, so a category keeps one consistent run: -998, -999, -1000."""
+    if not 1 <= serial <= MAX_ITEM_SERIAL:
         raise ValidationError(
-            "This category already has 999 items, the most its numbering allows. "
-            "Add the item under another Level 3 category.")
+            f"This category already has {MAX_ITEM_SERIAL} items, the most its numbering "
+            "allows. Add the item under another Level 3 category.")
     return f"{build_item_prefix(category_path)}-{serial:03d}"
 
 
+MAX_ITEM_SERIAL = 9999
+
+
 def _series_codes(prefix: str):
-    """Codes in this category's series: the prefix, a hyphen and exactly 3 digits
-    (101010-001). `_` is LIKE's one-character wildcard, so the older
-    101010-GEN-0001 codes, and the brief 101010001 form, never count."""
-    return Item.code.like(f"{prefix}-___")
+    """Codes in this category's series: the prefix, a hyphen and 3 or 4 digits
+    (101010-001, 101010-1000). `_` is LIKE's one-character wildcard, so the older
+    101010-GEN-0001 codes (the segment after the hyphen is letters), and the brief
+    101010001 form, never count."""
+    return or_(Item.code.like(f"{prefix}-___"), Item.code.like(f"{prefix}-____"))
 
 
 async def next_item_serial(db: AsyncSession, prefix: str) -> int:

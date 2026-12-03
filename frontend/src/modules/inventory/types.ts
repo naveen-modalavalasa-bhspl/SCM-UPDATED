@@ -137,6 +137,8 @@ export interface StockBalanceItem {
 /** Mirrors the query params GET /api/stock actually accepts. */
 export interface StockBalanceFilter {
   warehouse_id?: number | string;
+  /** A project's id, or 0 for stock that belongs to no project. Empty = every project. */
+  project_id?: number | string;
   item_id?: number | string;
   category_id?: number | string;
   search?: string;

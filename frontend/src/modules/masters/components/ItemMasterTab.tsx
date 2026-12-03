@@ -12,7 +12,7 @@ import {
 } from "@/shared/components";
 import { useAuth } from "@/shared/auth/AuthContext";
 import { ladderCaption, usePackOptions } from "@/shared/packing";
-import { mastersApi } from "../api";
+import { listEvery, mastersApi } from "../api";
 import { BulkBar } from "./BulkBar";
 import { ItemBrandsPanel } from "./ItemBrandsPanel";
 import { MASTER_PAGE_SIZE } from "./MasterCrud";
@@ -74,6 +74,10 @@ type DraftComponent = {
   component_item_id: number;
   quantity: number;
   remarks: string;
+  /** What the row was picked as, so the table never has to look the item up again:
+   *  the picker searches the server and holds only a handful of items at a time. */
+  component_name?: string;
+  uom_code?: string | null;
 };
 
 /** Pricing, tax rates, stock limits and shelf life are deliberately absent: tax
@@ -298,32 +302,32 @@ export function ItemMasterTab() {
   });
   const categories = useQuery({
     queryKey: ["masters", "categories", "all"],
-    queryFn: () => mastersApi.categories.listAll(),
+    queryFn: () => listEvery(mastersApi.categories.list),
   });
   const uoms = useQuery({ queryKey: ["masters", "uom"], queryFn: mastersApi.uom.listAll });
   const general = useQuery({
     queryKey: ["masters", "general-names"],
-    queryFn: () => mastersApi.generalNames.listAll(),
+    queryFn: () => listEvery(mastersApi.generalNames.list),
   });
   // Brands and manufacturers left the item form — they are mapped centrally
   // on the Brand Item Mapping screen. The form keeps their ids in state only
   // so an edit of an older branded item still saves what it was created with.
   const classes = useQuery({
     queryKey: ["masters", "item-classes", "all"],
-    queryFn: () => mastersApi.itemClasses.listAll(),
+    queryFn: () => listEvery(mastersApi.itemClasses.list),
   });
   const subclasses = useQuery({
     queryKey: ["masters", "item-subclasses", form.item_class_id],
-    queryFn: () => mastersApi.itemSubClasses.listAll({ item_class_id: Number(form.item_class_id) }),
+    queryFn: () => listEvery(mastersApi.itemSubClasses.list, { item_class_id: Number(form.item_class_id) }),
     enabled: Boolean(form.item_class_id),
   });
   const hsn = useQuery({
     queryKey: ["masters", "hsn-codes", "all"],
-    queryFn: () => mastersApi.hsnCodes.listAll(),
+    queryFn: () => listEvery(mastersApi.hsnCodes.list),
   });
   const dosage = useQuery({
     queryKey: ["masters", "dosage-forms"],
-    queryFn: () => mastersApi.dosageForms.listAll(),
+    queryFn: () => listEvery(mastersApi.dosageForms.list),
   });
   const departments = useQuery({
     queryKey: ["masters", "departments", "ownership-options"],
@@ -341,7 +345,7 @@ export function ItemMasterTab() {
       const categoryIds = [level1, level2, String(form.category_id)]
         .filter(Boolean);
       const pages = await Promise.all(categoryIds.map((categoryId) =>
-        mastersApi.categoryTags.listAll({ category_id: Number(categoryId) })));
+        listEvery(mastersApi.categoryTags.list, { category_id: Number(categoryId) })));
       const inherited = new Map<string, MasterCategoryTag>();
       for (const page of pages) {
         for (const tag of page) inherited.set(`${tag.tag_type}:${tag.tag_id}`, tag);
@@ -459,7 +463,7 @@ export function ItemMasterTab() {
           setDraftBrands([]);
         }
         if (form.has_components && draftComponents.length) {
-          const existing = await mastersApi.itemComponents.listAll({ item_id: saved.id, include_inactive: true });
+          const existing = await listEvery(mastersApi.itemComponents.list, { item_id: saved.id,  include_inactive: true });
           const firstLine = Math.max(0, ...existing.map((line) => line.line_no)) + 1;
           for (const [index, component] of draftComponents.entries()) {
             await mastersApi.itemComponents.create({
@@ -867,7 +871,7 @@ export function TagFields({ tags, values, onChange }: {
 }) {
   const attributes = useQuery({
     queryKey: ["masters", "attributes", "all"],
-    queryFn: () => mastersApi.attributes.listAll(),
+    queryFn: () => listEvery(mastersApi.attributes.list),
   });
   const set = (code: string, value: string) =>
     onChange({ ...values, [code]: value });
@@ -945,6 +949,73 @@ export function FeatureFields({ tags, values, onChange }: {
   );
 }
 
+/** Debounced copy of a value: the search box types fast, the server should not. */
+function useDebounced<T>(value: T, ms = 300): T {
+  const [settled, setSettled] = useState(value);
+  useEffect(() => {
+    const timer = setTimeout(() => setSettled(value), ms);
+    return () => clearTimeout(timer);
+  }, [value, ms]);
+  return settled;
+}
+
+const ITEM_SEARCH_SIZE = 50;
+
+/**
+ * Pick one item by searching the server, never by loading the catalogue.
+ *
+ * The item master grows without bound, so a dropdown fed by one page (`size: 300`)
+ * silently stops offering items past the page. This asks for the best
+ * `ITEM_SEARCH_SIZE` matches to what was typed (code or name) and says so when there
+ * are more, so a short list is never mistaken for the whole catalogue.
+ */
+function ItemSearchSelect({ value, onPick, excludeIds, label = "Component item" }: {
+  value: string;
+  /** The chosen item itself, or null when cleared: callers need its name and UOM. */
+  onPick: (item: MasterItem | null) => void;
+  excludeIds: Set<number>;
+  label?: string;
+}) {
+  const [text, setText] = useState("");
+  const search = useDebounced(text.trim());
+  const [chosen, setChosen] = useState<MasterItem | null>(null);
+  const found = useQuery({
+    queryKey: ["masters", "items", "search", search],
+    queryFn: () => mastersApi.items.list({ search, size: ITEM_SEARCH_SIZE }),
+    placeholderData: (previous) => previous,
+  });
+  const rows = (found.data?.items ?? []).filter((row) => !excludeIds.has(row.id));
+  // The chosen item stays in the list even after the search moves on, or the Select
+  // would lose its value the moment the box is retyped.
+  const shown = chosen && !excludeIds.has(chosen.id) && !rows.some((r) => r.id === chosen.id)
+    ? [chosen, ...rows] : rows;
+  const total = found.data?.total ?? 0;
+  const more = total > (found.data?.items.length ?? 0);
+  useEffect(() => { if (!value) setChosen(null); }, [value]);
+  return (
+    <div className="space-y-1">
+      <Input value={text} placeholder="Search by code or name"
+             aria-label={`Search ${label}`}
+             onChange={(e) => setText(e.target.value)} />
+      <Select value={value} ariaLabel={label} searchable={false}
+              placeholder={found.isFetching ? "Searching…" : "Pick from the matches"}
+              options={shown.map((row) => ({
+                value: row.id, label: `${row.code} — ${row.name}`,
+              }))}
+              onChange={(id) => {
+                const item = shown.find((row) => String(row.id) === id) ?? null;
+                setChosen(item);
+                onPick(item);
+              }} />
+      {more && (
+        <div className="text-xs text-muted">
+          Showing the first {ITEM_SEARCH_SIZE} of {total} matches. Type more to narrow.
+        </div>
+      )}
+    </div>
+  );
+}
+
 /** Components entered before the item exists. They are persisted immediately after
  *  the item save, so turning on the kit flag is useful during initial creation. */
 function DraftKitComponents({ itemId, values, onChange }: {
@@ -955,12 +1026,8 @@ function DraftKitComponents({ itemId, values, onChange }: {
   const [componentId, setComponentId] = useState("");
   const [quantity, setQuantity] = useState("1");
   const [remarks, setRemarks] = useState("");
-  const items = useQuery({
-    queryKey: ["masters", "items", "all"],
-    queryFn: () => mastersApi.items.listAll(),
-  });
+  const [picked, setPicked] = useState<MasterItem | null>(null);
   const selectedIds = new Set(values.map((line) => line.component_item_id));
-  const itemRows = items.data ?? [];
   const add = () => {
     const id = Number(componentId);
     if (!id || Number(quantity) <= 0 || selectedIds.has(id)) return;
@@ -968,17 +1035,18 @@ function DraftKitComponents({ itemId, values, onChange }: {
       component_item_id: id,
       quantity: Number(quantity),
       remarks,
+      component_name: picked?.name,
+      uom_code: picked?.uom_code ?? null,
     }]);
+    setPicked(null);
     setComponentId("");
     setQuantity("1");
     setRemarks("");
   };
   const columns: Column<DraftComponent>[] = [
-    { key: "name", header: "Component", render: (row) =>
-        itemRows.find((item) => item.id === row.component_item_id)?.name ?? "—" },
+    { key: "name", header: "Component", render: (row) => row.component_name ?? "—" },
     { key: "qty", header: "Quantity", render: (row) => row.quantity },
-    { key: "uom", header: "UOM", render: (row) =>
-        itemRows.find((item) => item.id === row.component_item_id)?.uom_code ?? "—" },
+    { key: "uom", header: "UOM", render: (row) => row.uom_code ?? "—" },
     { key: "remarks", header: "Remarks", render: (row) => row.remarks || "—" },
     { key: "act", header: "", render: (row) => (
         <Button variant="ghost" className="text-bad"
@@ -994,13 +1062,9 @@ function DraftKitComponents({ itemId, values, onChange }: {
     <div className="space-y-4">
       <div className="grid gap-3 md:grid-cols-[2fr_1fr_2fr_auto] md:items-end">
         <Field label="Component item">
-          <Select value={componentId}
-                  options={itemRows
-                    .filter((item) => item.id !== itemId && !selectedIds.has(item.id))
-                    .map((item) => ({
-                      value: item.id, label: `${item.code} — ${item.name}`,
-                    }))}
-                  onChange={setComponentId} />
+          <ItemSearchSelect value={componentId}
+            excludeIds={new Set([...selectedIds, ...(itemId ? [itemId] : [])])}
+            onPick={(item) => { setPicked(item); setComponentId(item ? String(item.id) : ""); }} />
         </Field>
         <Field label="Quantity">
           <Input type="number" min={0} value={quantity}
@@ -1014,21 +1078,17 @@ function DraftKitComponents({ itemId, values, onChange }: {
           Add
         </Button>
       </div>
-      <ResponsiveList data={values} loading={items.isLoading}
+      <ResponsiveList data={values} loading={false}
         keyOf={(row) => row.component_item_id} columns={columns}
         empty="No components selected."
-        renderCard={(row) => {
-          const item = itemRows.find((candidate) =>
-            candidate.id === row.component_item_id);
-          return (
-            <div>
-              <div className="text-sm text-body">{item?.name ?? "—"}</div>
-              <div className="text-xs text-muted">
-                {row.quantity} {item?.uom_code ?? ""}
-              </div>
+        renderCard={(row) => (
+          <div>
+            <div className="text-sm text-body">{row.component_name ?? "—"}</div>
+            <div className="text-xs text-muted">
+              {row.quantity} {row.uom_code ?? ""}
             </div>
-          );
-        }} />
+          </div>
+        )} />
     </div>
   );
 }
@@ -1043,11 +1103,7 @@ function KitComponents({ itemId }: { itemId: number }) {
 
   const lines = useQuery({
     queryKey: ["masters", "item-components", itemId],
-    queryFn: () => mastersApi.itemComponents.listAll({ item_id: itemId }),
-  });
-  const items = useQuery({
-    queryKey: ["masters", "items", "all"],
-    queryFn: () => mastersApi.items.listAll(),
+    queryFn: () => listEvery(mastersApi.itemComponents.list, { item_id: itemId }),
   });
   const add = useMutation({
     mutationFn: () => mastersApi.itemComponents.create({
@@ -1089,12 +1145,10 @@ function KitComponents({ itemId }: { itemId: number }) {
       {error && <div className="rounded-lg bg-bad-bg p-3 text-sm text-bad">{error}</div>}
       <div className="grid gap-3 md:grid-cols-[2fr_1fr_2fr_auto] md:items-end">
         <Field label="Component item">
-          <Select value={componentId}
-                  options={(items.data ?? [])
-                    .filter((i) =>
-                      i.id !== itemId && !existingComponentIds.has(i.id))
-                    .map((i) => ({ value: i.id, label: `${i.code} — ${i.name}` }))}
-                  onChange={setComponentId} /></Field>
+          <ItemSearchSelect value={componentId}
+            excludeIds={new Set([...existingComponentIds, itemId])}
+            onPick={(item) => setComponentId(item ? String(item.id) : "")} />
+        </Field>
         <Field label="Quantity">
           <Input type="number" min={0} value={quantity}
                  onChange={(e) => setQuantity(e.target.value)} /></Field>
@@ -1355,7 +1409,7 @@ function ItemPackagingLadder({ itemId, hierarchyId, hierarchyName, itemName, bas
   });
   const packages = useQuery({
     queryKey: ["masters", "packaging", "all"],
-    queryFn: () => mastersApi.packaging.listAll(),
+    queryFn: () => listEvery(mastersApi.packaging.list),
   });
 
   const activeRungs = (rungs.data ?? []).filter((rung) => rung.is_active);

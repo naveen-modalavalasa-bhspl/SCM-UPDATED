@@ -1,4 +1,4 @@
-import { getAllPages } from "@/shared/api/fetchAll";
+import { getEvery } from "@/shared/api/listEvery";
 import { useQuery } from "@tanstack/react-query";
 import { ArrowDown, FileText, Lock, Trash2 } from "lucide-react";
 import { Field, Input } from "@/shared/components";
@@ -99,7 +99,7 @@ export function LinePicker({
 
   const { data: items = [], isLoading } = useQuery({
     queryKey: ["procurement-items", "all"],
-    queryFn: () => getAllPages<MasterItem>("/api/items", { is_active: true }),
+    queryFn: () => getEvery<MasterItem>("/api/items", { is_active: true }),
   });
 
   const label = (code: string | null | undefined, name: string | null | undefined) =>

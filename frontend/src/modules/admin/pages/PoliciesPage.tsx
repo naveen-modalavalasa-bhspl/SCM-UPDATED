@@ -1,4 +1,4 @@
-import { fetchAllPages, asPage } from "@/shared/api/fetchAll";
+import { listEveryPage } from "@/shared/api/listEvery";
 import { useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
@@ -131,7 +131,7 @@ export function PoliciesPage() {
   });
   const rules = useQuery({
     queryKey: ["admin", "rules", "policies"],
-    queryFn: () => fetchAllPages(adminApi.rules.list).then(asPage),
+    queryFn: () => listEveryPage(adminApi.rules.list),
   });
 
   const template = TEMPLATES.find((item) => item.key === templateKey);

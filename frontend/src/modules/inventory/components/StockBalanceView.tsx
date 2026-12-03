@@ -21,7 +21,7 @@ import { FilterBar, FilterSelect, FilterToggle, FilterSelect as FilterMenu,
 import { DetailSheet, SheetRow, SheetSection } from "./DetailSheet";
 import { UnitCell, UnitsPanel } from "./UnitsPanel";
 import {
-  getSerialSummary, getStockBalances, getStockDetail, getStockGroups, getStockSummary, getWarehouses,
+  getSerialSummary, getStockBalances, getStockDetail, getStockGroups, getStockSummary, getWarehouses, getProjects,
   indexSerials, lookupUnit, unplaced,
 } from "../api";
 import type { StockBalanceItem, StockDetail, StockGroupRow, StockLot } from "../types";
@@ -239,6 +239,8 @@ export function StockBalanceView() {
   const [size, setSize] = useState(20);
   const [search, setSearch] = useState("");
   const [warehouseId, setWarehouseId] = useState(params.get("warehouse_id") ?? "");
+  // "" = every project, "0" = stock that belongs to no project.
+  const [projectId, setProjectId] = useState(params.get("project_id") ?? "");
   const [expiringIn, setExpiringIn] = useState("");
   const [expiryFrom, setExpiryFrom] = useState("");
   const [expiryTo, setExpiryTo] = useState("");
@@ -257,6 +259,9 @@ export function StockBalanceView() {
   const [expanded, setExpanded] = useState<string | null>(null);
 
   const { data: warehouses = [] } = useQuery({ queryKey: ["warehouses"], queryFn: getWarehouses });
+  const { data: projects = [] } = useQuery({
+    queryKey: ["stock-balance", "projects"], queryFn: getProjects, staleTime: 5 * 60_000,
+  });
 
   // Dismissed by hand: after "found it, that one is in BIN-A2" the banner has done its
   // job, and it should not need the search cleared to go away.
@@ -287,6 +292,7 @@ export function StockBalanceView() {
   const listFilters = {
     search: debouncedSearch,
     warehouse_id: warehouseId,
+    project_id: projectId,
     expiring_in_days: ["30", "60", "90"].includes(expiringIn) ? Number(expiringIn) : undefined,
     expiry_status: expiringIn === "expired" ? "expired" : undefined,
     expired_in_last_days: expiringIn.startsWith("expired_") ? Number(expiringIn.split("_")[1]) : undefined,
@@ -390,7 +396,7 @@ export function StockBalanceView() {
   });
 
   const activeFilters =
-    [search, warehouseId, expiringIn, expiryFrom, expiryTo].filter(Boolean).length +
+    [search, warehouseId, projectId, expiringIn, expiryFrom, expiryTo].filter(Boolean).length +
     (stockView ? 1 : 0) +
     (belowReorder ? 1 : 0);
 
@@ -398,7 +404,7 @@ export function StockBalanceView() {
 
   const clear = () => {
     setHitDismissed(false);
-    setSearch(""); setWarehouseId(""); setExpiringIn("");
+    setSearch(""); setWarehouseId(""); setProjectId(""); setExpiringIn("");
     setExpiryFrom(""); setExpiryTo("");
     setStockView(""); setBelowReorder(false);
     setPage(1);
@@ -746,6 +752,15 @@ export function StockBalanceView() {
           onChange={setWarehouseId}
           placeholder="All warehouses"
           options={warehouses.map((w) => ({ value: w.id, label: w.name }))}
+        />
+        <FilterSelect
+          value={projectId}
+          onChange={(v) => { setProjectId(v); setPage(1); }}
+          placeholder="All projects"
+          options={[
+            { value: "0", label: "No project (general stock)" },
+            ...projects.map((p) => ({ value: p.id, label: p.name })),
+          ]}
         />
         <FilterSelect
           value={expiringIn}

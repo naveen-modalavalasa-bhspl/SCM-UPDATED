@@ -1,4 +1,4 @@
-import { fetchAllPages, asPage } from "@/shared/api/fetchAll";
+import { listEveryPage } from "@/shared/api/listEvery";
 import { useEffect, useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
@@ -63,7 +63,7 @@ export function RulesPage() {
 
   const rules = useQuery({
     queryKey: ["admin", "rules", activeEvent],
-    queryFn: () => fetchAllPages(adminApi.rules.list, { event_code: activeEvent }).then(asPage),
+    queryFn: () => listEveryPage(adminApi.rules.list, { event_code: activeEvent }),
     enabled: Boolean(activeEvent),
   });
 

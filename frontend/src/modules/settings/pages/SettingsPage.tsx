@@ -1,3 +1,4 @@
+import { listEvery } from "@/shared/api/listEvery";
 import { useEffect, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Save } from "lucide-react";
@@ -102,7 +103,7 @@ export function SettingsPage() {
   const settings = useQuery({ queryKey: ["settings"], queryFn: settingsApi.get });
   const warehouses = useQuery({
     queryKey: ["settings", "warehouses"],
-    queryFn: () => mastersApi.warehouses.listAll(),
+    queryFn: () => listEvery(mastersApi.warehouses.list),
   });
   const save = useMutation({
     mutationFn: settingsApi.update,

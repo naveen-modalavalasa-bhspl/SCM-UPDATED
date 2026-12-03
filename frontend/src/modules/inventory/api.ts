@@ -1,6 +1,6 @@
-import { getAllPages, asPage } from "@/shared/api/fetchAll";
 import type { QuantityChangeRow } from "@/shared/components";
 import { api } from "@/shared/api/client";
+import { getEvery, getEveryPage } from "@/shared/api/listEvery";
 import type {
   LotWarranty, PositionLocationTag, PositionLocationWrite, FloorOption, FloorAccess, MovementClassification,
   MyStockingPoints, PositionSearchHit, StockingPointQuery, StockingPointTagPage,
@@ -161,6 +161,11 @@ const toLedger = (r: MovementRow): StockLedgerItem => ({
  * and Stock Ledger offered a lab technician all 200 locations and then returned no
  * rows for 199 of them. This one returns exactly the points the login's data scope
  * covers, so the filter and the grid agree. */
+/** Projects the stock-balance filter offers: the master, since a balance row carries
+ *  only the project's id. */
+export const getProjects = () =>
+  getEvery<{ id: number; code: string; name: string }>("/api/projects");
+
 export const getWarehouses = () =>
   api
     .get<WarehouseOption[]>("/api/warehouse/options/warehouses")
@@ -319,11 +324,9 @@ export const lookupUnit = (code: string) =>
     .then((r) => (r.data?.found ? r.data : null))
     .catch(() => null);
 
-export const getCatalogItems = () =>
-  getAllPages<CatalogItemOption>("/api/items");
+export const getCatalogItems = () => getEvery<CatalogItemOption>("/api/items");
 
-export const getVendors = () =>
-  getAllPages<VendorOption>("/api/vendors");
+export const getVendors = () => getEvery<VendorOption>("/api/vendors");
 
 // ---- stock ----
 
@@ -339,6 +342,7 @@ export const getStockBalances = (params?: StockBalanceFilter) =>
       params: clean({
         item_id: params?.item_id,
         warehouse_id: params?.warehouse_id,
+        project_id: params?.project_id,
         category_id: params?.category_id,
         search: params?.search?.trim(),
         batch_no: params?.batch_no?.trim(),
@@ -363,6 +367,7 @@ export const getStockGroups = (params?: StockBalanceFilter) =>
       params: clean({
         item_id: params?.item_id,
         warehouse_id: params?.warehouse_id,
+        project_id: params?.project_id,
         category_id: params?.category_id,
         search: params?.search?.trim(),
         batch_no: params?.batch_no?.trim(),
@@ -405,6 +410,7 @@ export const getStockSummary = (params?: StockBalanceFilter) =>
       params: clean({
         item_id: params?.item_id,
         warehouse_id: params?.warehouse_id,
+        project_id: params?.project_id,
         category_id: params?.category_id,
         search: params?.search?.trim(),
         batch_no: params?.batch_no?.trim(),
@@ -441,7 +447,7 @@ export const createStockTransfer = (payload: StockTransferCreate) =>
 // ---- material requests ----
 
 export const listMaterialRequests = (params?: { status?: string; indent_id?: number }) =>
-  getAllPages<MaterialRequestListRow>("/api/material-requests", { ...params }).then(asPage);
+  getEveryPage<MaterialRequestListRow>("/api/material-requests", { ...params });
 
 export interface MaterialRequestCreate {
   items: { item_id: number; quantity: number; project_id?: number | null;
@@ -590,17 +596,15 @@ export const getFulfilmentBatches = (includeDone = false) =>
  *  he approves. An approver who has already signed and passed it up keeps seeing it on
  *  /indents and in its journey — it is simply no longer work waiting on him. */
 export const getFulfillmentQueue = (status?: string, owedOnly = true, indentType?: string) =>
-  // Every row, not the first 100: the desk is a queue, and a queue that stops at 100
-  // hides indents still owed with nothing on screen saying so (QA-5). STRs come from
-  // Stock Transfer's own list, so serving one needs `stock.transfer.serve` rather than
-  // all of Indents.
-  getAllPages<Record<string, unknown>>(
+  // STRs come from Stock Transfer's own list, so serving one needs
+  // `stock.transfer.serve` rather than all of Indents.
+  getEveryPage<Record<string, unknown>>(
     indentType === "STR" ? "/api/indents/stock-transfer-requests" : "/api/indents", {
       to_serve: true,
       ...(owedOnly ? { has_remainder: true } : {}),
       ...(status ? { status } : {}),
       ...(indentType && indentType !== "STR" ? { indent_type: indentType } : {}),
-    }).then(asPage);
+    });
 
 // ---- allocation: the human decision ----
 
@@ -629,7 +633,7 @@ export const createAllocation = (indentId: number, decisions: AllocationDecision
     .then((r) => r.data);
 
 export const listAllocations = (params?: { status?: string; indent_id?: number }) =>
-  getAllPages<AllocationListRow>("/api/allocations", { ...params }).then(asPage);
+  getEveryPage<AllocationListRow>("/api/allocations", { ...params });
 
 export const getAllocation = (id: number) =>
   api.get<Allocation>(`/api/allocations/${id}`).then((r) => r.data);
@@ -663,7 +667,7 @@ const ALLOCATION_DOC_TYPES = ["ALLOCATION", "OWN_STOCK_ALLOCATION"];
 // this user has and keeping two of the types in the browser would silently drop
 // allocations past the first page.
 export const getPendingInventoryApprovals = () =>
-  getAllPages<WorkflowPending>("/api/workflow/pending", {
+  getEvery<WorkflowPending>("/api/workflow/pending", {
     doc_type: ALLOCATION_DOC_TYPES.join(","),
   });
 
@@ -877,6 +881,7 @@ export const getMyStockingPoints = () =>
 
 export const inventoryApi = {
   getWarehouses,
+  getProjects,
   getCatalogItems,
   getVendors,
   getStockBalances,

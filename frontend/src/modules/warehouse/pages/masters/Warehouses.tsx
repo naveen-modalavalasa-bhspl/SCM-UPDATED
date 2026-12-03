@@ -1,4 +1,4 @@
-import { fetchAllPages, asPage } from "@/shared/api/fetchAll";
+import { listEveryPage } from "@/shared/api/listEvery";
 import { useEffect, useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
@@ -49,7 +49,7 @@ export default function Warehouses() {
 
   const { data, isLoading, error } = useQuery({
     queryKey: ["wh-warehouses", applied],
-    queryFn: () => fetchAllPages(listWarehouses, applied ? { search: applied } : {}).then(asPage),
+    queryFn: () => listEveryPage(listWarehouses, applied ? { search: applied } : {}),
     placeholderData: (previous) => previous,
   });
 
