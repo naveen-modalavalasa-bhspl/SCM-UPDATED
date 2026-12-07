@@ -38,6 +38,10 @@ PAGES = [
     ("wh_qc", "/warehouse/quality-inspection", "Quality Inspection", "check-circle",
      P.INSPECTION_VIEW, 44),
     ("wh_putaway", "/warehouse/putaway", "Put-away", "package", P.PUTAWAY_VIEW, 45),
+    # Posted inwards, oldest first, to cancel or reduce one that booked in more than was
+    # there (2026-12-02). Gated like Stock Audit, because it raises one.
+    ("wh_inward_corrections", "/warehouse/inward-corrections", "Inward Corrections",
+     "undo-2", P.STOCK_ADJUST, 45),
     ("wh_stock_movements", "/warehouse/stock-movements", "Stock Movements", "arrow-right-left", P.STOCK_VIEW, 45),
     ("wh_picklist", "/warehouse/picklist", "Picklists", "list-checks", P.PICKING_VIEW, 46),
     ("wh_issues", "/warehouse/material-issues", "Material Issues", "send", P.ISSUE_VIEW, 47),

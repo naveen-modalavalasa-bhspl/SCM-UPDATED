@@ -47,6 +47,10 @@ export interface StockAdjustment {
   current_approver_name?: string | null;
   created_at: string;
   remarks?: string | null;
+  /** An inward correction names the goods receipt it corrects (2026-12-02). */
+  source_type?: string | null;
+  source_id?: number | null;
+  source_no?: string | null;
   items?: StockAdjustmentLine[];
   /** Detail read only: may this login approve or reject it now. */
   can_act?: boolean;
@@ -137,6 +141,8 @@ export interface StockBalanceItem {
 /** Mirrors the query params GET /api/stock actually accepts. */
 export interface StockBalanceFilter {
   warehouse_id?: number | string;
+  /** A project's id, or 0 for stock that belongs to no project. Empty = every project. */
+  project_id?: number | string;
   item_id?: number | string;
   category_id?: number | string;
   search?: string;
@@ -551,6 +557,18 @@ export interface MaterialRequestListRow {
   priority: string;
   required_by?: string | null;
   current_approver_name?: string | null;
+  /** Whose paper it is on (2026-11-12) — null on a request raised before the number
+   *  card, and on one raised automatically off an allocation. */
+  organization_id?: number | null;
+  organization_name?: string | null;
+  org_department_name?: string | null;
+  project_name?: string | null;
+  fiscal_year?: string | null;
+  /** SCM_0155: where the request is, for every status — served, never composed here.
+   *  "Procurement" + "On REQ0012" once approved, where `current_approver_name` is
+   *  blank; "Anita Rao" + "Waiting for approval" while it is in approval. */
+  with_text?: string | null;
+  with_note?: string | null;
   /** Whether this login, under the position it is currently wearing, is the rung this
    *  request is waiting on. One person often holds two rungs of the same ladder, so
    *  being named the approver is not the same as being able to sign right now. */
@@ -1482,6 +1500,63 @@ export interface BoxLabelRow {
 
 export type AuditMode = "UNITS" | "CODES" | "QUANTITY";
 export type AuditTracking = "SERIAL" | "IMEI" | "ASSET" | "CONSUMABLE" | "NONE";
+
+/**
+ * The audit lines that correct ONE inward (2026-12-02), as the server plans them: each
+ * inward line with the lots its stock sits in, and how much of it each lot gives back.
+ * The audit form opens pre-filled from this; `cancel` plans the whole inward coming off,
+ * `adjust` lists the same lots untouched for the user to count.
+ */
+export type InwardCorrectionMode = "cancel" | "adjust";
+
+export interface InwardCorrectionLine {
+  line_id: number;
+  line_no: number;
+  item_id: number;
+  item_code: string | null;
+  item_name: string | null;
+  uom_code: string | null;
+  batch_id: number;
+  batch_no: string | null;
+  bin_code: string | null;
+  /** What the inward still carries. */
+  accepted_qty: number;
+  /** Already taken back off this line by an approved correction. */
+  corrected_qty: number;
+  /** Waiting on another correction's approval. */
+  pending_qty: number;
+  /** What the warehouse holds of this item and batch right now. */
+  on_shelf_qty: number;
+  /** The most this line can give back: the smaller of what it carries and what is left. */
+  adjustable_qty: number;
+  issued_or_moved_qty: number;
+  item: AuditItemOption;
+  lots: (AuditLot & { write_off: number })[];
+}
+
+export interface InwardCorrectionReceipt {
+  receipt_id: number;
+  grn_no: string;
+  grn_date: string;
+  receipt_type: string;
+  status: string;
+  po_id: number | null;
+  po_no: string | null;
+  vendor_name: string | null;
+  invoice_no: string | null;
+  warehouse_id: number;
+  warehouse_name: string | null;
+  total_accepted_qty: number;
+  adjustable_total: number;
+  can_cancel: boolean;
+  cancel_blocked_reason: string | null;
+}
+
+export interface InwardCorrectionPlan {
+  receipt: InwardCorrectionReceipt;
+  mode: InwardCorrectionMode;
+  lines: InwardCorrectionLine[];
+}
 
 /** An item this point holds — the only items an audit can count. */
 export interface AuditItemOption {

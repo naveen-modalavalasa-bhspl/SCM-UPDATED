@@ -40,6 +40,7 @@ from app.modules.warehouse import box_codes
 from app.modules.warehouse import issue_labels as doc_labels
 from app.modules.warehouse import packing as wh_packing
 from app.modules.warehouse import audit_writeoff
+from app.modules.warehouse import inward_correction
 from app.platform.rbac.permissions import STOCK_ADJUST
 from app.platform.rbac.permissions import (
     STOCK_EDIT_APPROVE, STOCK_EDIT_CREATE, STOCK_EDIT_VIEW,
@@ -48,6 +49,7 @@ from app.platform.rbac.permissions import (
     STOCK_TRANSFER_QC_APPROVE, STOCK_TRANSFER_RECEIVE, STOCK_TRANSFER_VIEW,
     ADMIN_SETTINGS_MANAGE, TRANSPORT_CREATE, TRANSPORT_TRACK, TRANSPORT_VIEW,
     STOCK_REPACK,
+    STOCK_REJECTION_VIEW, STOCK_REJECTION_MANAGE,
 )
 from app.modules.warehouse.enums import (
     DISPATCH_ACKNOWLEDGE, DISPATCH_APPROVE, DISPATCH_CREATE, DISPATCH_DELETE,
@@ -1754,6 +1756,29 @@ async def stock_audit_sources(warehouse_id: int, item_id: int, batch_id: int = 0
         model_id=model_id)
 
 
+# Inward corrections (2026-12-02): take stock back off an inward that booked in more than
+# was there. The worklist is the posted inwards, oldest first; the plan is the audit's lines
+# for one of them. Raising the correction is the ordinary stock-audit POST.
+# ---------------------------------------------------------------------------
+
+@router.get("/inward-corrections")
+async def inward_corrections(params: PageParams = Depends(), warehouse_id: int | None = None,
+                             search: str | None = None, item_id: int | None = None,
+                             date_from: date | None = None, date_to: date | None = None,
+                             has_stock: bool = True, db: AsyncSession = Depends(get_db),
+                             user=Depends(require_permission(STOCK_ADJUST))):
+    return await inward_correction.worklist(
+        db, params, user, warehouse_id=warehouse_id, search=search, item_id=item_id,
+        date_from=date_from, date_to=date_to, has_stock=has_stock)
+
+
+@router.get("/inward-corrections/{receipt_id}/plan")
+async def inward_correction_plan(receipt_id: int, mode: str = "adjust",
+                                 db: AsyncSession = Depends(get_db),
+                                 user=Depends(require_permission(STOCK_ADJUST))):
+    return await inward_correction.plan(db, receipt_id, user, mode)
+
+
 @router.get("/attachments", response_model=list[s.AttachmentRead])
 async def list_attachments(entity_type: str, entity_id: int,
                            db: AsyncSession = Depends(get_db),
@@ -1865,6 +1890,19 @@ async def warehouse_options(search: str | None = None, mine_only: bool = False, 
                             user=Depends(require_permission(STOCK_VIEW))):
     return await service.warehouse_options(
         db, search=search, mine_only=mine_only, all_points=all_points, user=user)
+
+
+@router.get("/options/consignment-destinations", response_model=list[s.Option])
+async def consignment_destination_options(search: str | None = None,
+                                          db: AsyncSession = Depends(get_db),
+                                          user=Depends(require_permission(DISPATCH_VIEW))):
+    """Every stocking point a consignment may be addressed to (SCM_0132).
+
+    The whole network, as `/options/warehouses?all_points=true` — but on the permission
+    the consignment screen itself requires. That list is gated on `stock.view`, which a
+    logistics desk does not hold, so its To-warehouse box came up empty and the save
+    could not find the warehouse it needed."""
+    return await service.warehouse_options(db, search=search, all_points=True, user=user)
 
 
 @router.get("/options/bins", response_model=list[s.LocationOption])
@@ -2225,6 +2263,48 @@ async def delete_outbound_inspection(inspection_id: int, db: AsyncSession = Depe
         QC_OUTWARD_DELETE, STOCK_TRANSFER_QC, service.transfer_qc_in_reach))):
     await service.delete_draft(db, "whs_inspections", inspection_id, user)
     return None
+
+
+# ---------------------------------------------------------------------------
+# Rejection register (SCM_REJ) — what every QC door turned away, and where it went
+# ---------------------------------------------------------------------------
+#
+# Read by Stock Segregation > QC Lifecycle, where the supervisor follows each
+# rejected quantity from the inspection that found it to the document that carried
+# it out (purchase return, disposal note, replacement GRN). The list returns every
+# row in scope — the register is short by nature — and the summary returns one
+# GROUP BY for the KPI tiles. Decisions are terminal: PENDING -> one of the four
+# outcomes, never back to PENDING.
+
+@router.get("/rejection-outcomes", response_model=list[s.RejectionOutcomeRead])
+async def list_rejection_outcomes(warehouse_id: int | None = None,
+                                  direction: str | None = None,
+                                  outcome: str | None = None,
+                                  item_id: int | None = None,
+                                  inspection_no: str | None = None,
+                                  db: AsyncSession = Depends(get_db),
+                                  _user=Depends(require_permission(STOCK_REJECTION_VIEW))):
+    return await service.list_rejection_outcomes(
+        db, warehouse_id=warehouse_id, direction=direction, outcome=outcome,
+        item_id=item_id, inspection_no=inspection_no)
+
+
+@router.get("/rejection-outcomes/summary", response_model=s.RejectionSummary)
+async def rejection_outcomes_summary(warehouse_id: int | None = None,
+                                     direction: str | None = None,
+                                     db: AsyncSession = Depends(get_db),
+                                     _user=Depends(require_permission(STOCK_REJECTION_VIEW))):
+    return await service.rejection_summary(
+        db, warehouse_id=warehouse_id, direction=direction)
+
+
+@router.post("/rejection-outcomes/{outcome_id}/decide",
+             response_model=s.RejectionOutcomeRead)
+async def decide_rejection_outcome(outcome_id: int, body: s.RejectionDecisionIn,
+                                   db: AsyncSession = Depends(get_db),
+                                   user=Depends(require_permission(STOCK_REJECTION_MANAGE))):
+    return await service.decide_rejection_outcome(db, outcome_id, body, user)
+
 
 
 # ---------------------------------------------------------------------------

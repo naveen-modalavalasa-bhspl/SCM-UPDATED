@@ -3,7 +3,7 @@ import { useSearchParams } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
 import { Select, SelectItem } from "@heroui/react";
 import { PageHeader } from "@/shared/components";
-import { mastersApi } from "../api";
+import { listEvery, mastersApi } from "../api";
 import { type Option } from "../components/MasterCrud";
 import type { RefRow } from "../types";
 import { Code, NamedLookupTab, ReadOnlyTab } from "../tabs/common";
@@ -189,7 +189,7 @@ export function MastersShell({
   });
   const cats = useQuery({
     queryKey: ["masters", "categories", "all"],
-    queryFn: () => mastersApi.categories.list({ size: 200 }).then((p) => p.items),
+    queryFn: () => listEvery(mastersApi.categories.list),
     enabled: wanted("categories"),
   });
   const facilities = useQuery({
@@ -198,12 +198,12 @@ export function MastersShell({
   });
   const projects = useQuery({
     queryKey: ["masters", "projects", "all"],
-    queryFn: () => mastersApi.projects.list({ size: 300 }).then((p) => p.items),
+    queryFn: () => listEvery(mastersApi.projects.list),
     enabled: wanted("projects"),
   });
   const items = useQuery({
     queryKey: ["masters", "items", "all"],
-    queryFn: () => mastersApi.items.list({ size: 300 }).then((p) => p.items),
+    queryFn: () => listEvery(mastersApi.items.list),
     enabled: wanted("items"),
   });
 

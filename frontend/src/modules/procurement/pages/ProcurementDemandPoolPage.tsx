@@ -257,11 +257,19 @@ export default function ProcurementDemandPoolPage() {
 
   const poolQ = useQuery({
     queryKey: procurementDemandPoolKeys.pool({ activeStage, search, page: 1, size: 500 }),
-    queryFn: ({ signal }) =>
-      procurementDemandPoolApi.pool(
-        { stage: activeStage, search: search || undefined, page: 1, size: 500 },
-        signal
-      ),
+    // EVERY page of groups, not the first 500: the screen pages and filters in the
+    // browser, so a pool past one page would silently lose its tail.
+    queryFn: async ({ signal }) => {
+      const args = { stage: activeStage, search: search || undefined };
+      const first = await procurementDemandPoolApi.pool({ ...args, page: 1, size: 500 }, signal);
+      let groups = [...(first.groups ?? [])];
+      for (let p = 2; p <= 40 && groups.length < (first.total ?? 0); p += 1) {
+        const next = await procurementDemandPoolApi.pool({ ...args, page: p, size: 500 }, signal);
+        if (!next.groups?.length) break;
+        groups = groups.concat(next.groups);
+      }
+      return { ...first, groups };
+    },
     placeholderData: (prev) => prev,
   });
 

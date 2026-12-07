@@ -169,6 +169,12 @@ QC_OUTWARD_CREATE = "qc_outward.create"
 QC_OUTWARD_UPDATE = "qc_outward.update"
 QC_OUTWARD_APPROVE = "qc_outward.approve"
 QC_OUTWARD_EXPORT = "qc_outward.export"
+# The register of goods every QC door turned away (Stock Segregation > Rejected).
+# It is a list of what already happened, so viewing it is near `inspection.view`;
+# deciding what became of the rejects (dispose, return to vendor/stock, replaced)
+# is its own authority.
+STOCK_REJECTION_VIEW = "stock.rejection.view"
+STOCK_REJECTION_MANAGE = "stock.rejection.manage"
 PUTAWAY_VIEW = "putaway.view"
 PUTAWAY_EXECUTE = "putaway.execute"
 # Changing the PACK LEVEL of stock already on the shelf (Stock Segregation > Lots):
@@ -468,6 +474,10 @@ ALL_PERMISSIONS: list[Perm] = [
     Perm(QC_OUTWARD_UPDATE, "warehouse", "qc_outward", "update", "Update Outward QC draft"),
     Perm(QC_OUTWARD_APPROVE, "warehouse", "qc_outward", "approve", "Approve/Complete Outward QC"),
     Perm(QC_OUTWARD_EXPORT, "warehouse", "qc_outward", "export", "Export Outward QC"),
+    Perm(STOCK_REJECTION_VIEW, "warehouse", "stock_rejection", "view",
+         "View the register of goods rejected by QC"),
+    Perm(STOCK_REJECTION_MANAGE, "warehouse", "stock_rejection", "manage",
+         "Decide what became of goods rejected by QC"),
     Perm(PUTAWAY_VIEW, "warehouse", "putaway", "view", "View put-away tasks"),
     Perm(PUTAWAY_EXECUTE, "warehouse", "putaway", "execute", "Put stock away into bins"),
     # Module "inventory": the `stock` resource is inventory's, and one resource never
@@ -761,6 +771,7 @@ PAGE_VIEW_CODES: list[tuple[str, str, str]] = [
     ("wh_qc", "warehouse", "Warehouse » Quality Inspection"),
     ("wh_qc_outward", "warehouse", "Warehouse » Outward QC"),
     ("wh_putaway", "warehouse", "Warehouse » Put-away"),
+    ("wh_inward_corrections", "warehouse", "Warehouse » Inward Corrections"),
     # Added late (migration d2e3f4a5b6c7 put them on the menu after this catalogue
     # was written), so both fell back to `stock.view` — a code twelve roles hold and
     # nine other pages share. Unticking them on Job Profiles did nothing.
@@ -950,6 +961,9 @@ INHERITS_GRANTS_FROM.update({
     # Stock Audit comes back on the rail (2026-09-24). The screen was always gated on
     # `stock.adjust`, so it lands with exactly the people who could open it by URL.
     page_view_code("inv_adjustments"): STOCK_ADJUST,
+    # Inward Corrections raises a stock audit (reason INWARD_CORRECTION), so it lands with
+    # exactly the people who can raise one (2026-12-02).
+    page_view_code("wh_inward_corrections"): STOCK_ADJUST,
     # The supplier register (2026-08-24). Not fail-closed: every route behind it is
     # already gated on `vendor.portal.manage`, the code that has governed minting a
     # vendor login since the portal landed, so whoever holds it today opens the screen

@@ -3,6 +3,7 @@ import { useQuery } from "@tanstack/react-query";
 import { Field, Select } from "@/shared/components";
 import { ItemCombobox } from "@/modules/indents/components/ItemCombobox";
 import { api } from "@/shared/api/client";
+import { getEvery } from "@/shared/api/listEvery";
 import { useAuth } from "@/shared/auth/AuthContext";
 
 /**
@@ -146,9 +147,7 @@ export function OrgFields({
     queryKey: ["org-projects"],
     enabled: legacy,
     queryFn: () =>
-      api.get<{ items: NamedRow[] }>("/api/projects", {
-        params: { size: 200, is_active: true },
-      }).then((r) => r.data.items),
+      getEvery<NamedRow>("/api/projects", { is_active: true }),
   });
 
   // Departments are deduplicated by name: HCM has 2,118 rows and hundreds share one.

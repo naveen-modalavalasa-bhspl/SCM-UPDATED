@@ -94,6 +94,15 @@ ON_ADJUSTMENT_OUT: list[Callable[..., Awaitable[None]]] = []
 #: checking only at approval would let a wrong pick sit in somebody's queue for days.
 ON_ADJUSTMENT_VALIDATE: list[Callable[..., Awaitable[None]]] = []
 
+#: Called ONCE when an audit that names a source document is raised (2026-12-02: an
+#: inward correction), after every line's write-off quantity is known and before a number
+#: is minted. Signature: `(db, data, plans, user)`, where `data` is the request and
+#: `plans` a list of `(request line, write-off quantity)`. Registered by the warehouse
+#: module, which owns the receipt. It raises to refuse the audit — the receipt must be
+#: posted, in this warehouse, and not asked for more than it still owes — and returns
+#: the source document's number, which the audit snapshots.
+ON_ADJUSTMENT_SOURCE: list[Callable[..., Awaitable[str | None]]] = []
+
 #: The ledger `ref_type`s that mean "goods arrived at this warehouse".
 STOCK_IN_REF_TYPES = frozenset({"GRN", "RECEIPT", "DISPATCH", "TRANSFER", "STO"})
 
@@ -121,6 +130,16 @@ async def fire_adjustment_validate(db, warehouse_id: int, line, qty) -> None:
     """Run every write-off validator; the first refusal refuses the whole audit."""
     for hook in ON_ADJUSTMENT_VALIDATE:
         await hook(db, warehouse_id, line, qty)
+
+
+async def fire_adjustment_source(db, data, plans, user) -> str | None:
+    """Run every source validator; the first refusal refuses the audit. Returns the
+    source document's number (the first one a hook supplies), or None."""
+    source_no = None
+    for hook in ON_ADJUSTMENT_SOURCE:
+        found = await hook(db, data, plans, user)
+        source_no = source_no or found
+    return source_no
 
 
 async def fire_adjustment_out(db, adjustment, adj_item, user) -> None:

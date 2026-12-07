@@ -1,4 +1,4 @@
-import { mastersApi } from "../api";
+import { listEvery, mastersApi } from "../api";
 import { MasterCrud } from "../components/MasterCrud";
 import type { Option } from "../components/MasterCrud";
 import type { CategoryTagType, MasterAttribute, MasterCategoryTag, MasterFeature, MasterPackaging, MasterSpec } from "../types";
@@ -27,7 +27,7 @@ export function FeaturesTab() {
           <Active on={r.is_active} />
         </div>
       )}
-      fetchList={(search) => mastersApi.features.list({ search, size: 200 }).then((p) => p.items)}
+      fetchList={(search) => listEvery(mastersApi.features.list, { search })}
       fields={[
         { key: "code", label: "Code", required: true },
         { key: "name", label: "Name", required: true },
@@ -98,7 +98,7 @@ export function PackagingTab() {
             </div>
           </div>
         )}
-        fetchList={(search) => mastersApi.packaging.list({ search, size: 200 }).then((p) => p.items)}
+        fetchList={(search) => listEvery(mastersApi.packaging.list, { search })}
         fields={[
           { key: "code", label: "Code", required: true, maxLength: 50,
             pattern: /^[A-Za-z0-9-]+$/,
@@ -201,7 +201,7 @@ export function AttributesTab({ uoms }: { uoms: Option[] }) {
             </div>
           </div>
         )}
-        fetchList={(search) => mastersApi.attributes.list({ search, size: 200 }).then((p) => p.items)}
+        fetchList={(search) => listEvery(mastersApi.attributes.list, { search })}
         fields={[
           { key: "code", label: "Code", required: true, maxLength: 50,
             pattern: /^[A-Za-z0-9_]+$/,
@@ -273,7 +273,7 @@ export function SpecsTab({ uoms }: { uoms: Option[] }) {
             <div className="text-xs text-muted">{r.uom_code ?? "no unit"}</div>
           </div>
         )}
-        fetchList={(search) => mastersApi.specs.list({ search, size: 200 }).then((p) => p.items)}
+        fetchList={(search) => listEvery(mastersApi.specs.list, { search })}
         fields={[
           { key: "code", label: "Code", required: true, maxLength: 50,
             pattern: /^[A-Za-z0-9_]+$/,
@@ -308,15 +308,15 @@ export function CategoryTaggingTab({ categories }: { categories: Option[] }) {
 
   const attributes = useQuery({
     queryKey: ["masters", "attributes", "all"],
-    queryFn: () => mastersApi.attributes.list({ size: 300 }).then((p) => p.items),
+    queryFn: () => listEvery(mastersApi.attributes.list),
   });
   const specs = useQuery({
     queryKey: ["masters", "specs", "all"],
-    queryFn: () => mastersApi.specs.list({ size: 300 }).then((p) => p.items),
+    queryFn: () => listEvery(mastersApi.specs.list),
   });
   const features = useQuery({
     queryKey: ["masters", "features", "all"],
-    queryFn: () => mastersApi.features.list({ size: 300 }).then((p) => p.items),
+    queryFn: () => listEvery(mastersApi.features.list),
   });
 
   const source = { ATTRIBUTE: attributes.data, SPEC: specs.data,
@@ -360,7 +360,7 @@ export function CategoryTaggingTab({ categories }: { categories: Option[] }) {
           </div>
         )}
         fetchList={(search) =>
-          mastersApi.categoryTags.list({ search, size: 500 }).then((p) => p.items)}
+          listEvery(mastersApi.categoryTags.list, { search })}
         fields={[
           { key: "category_id", label: "Category", type: "select",
             options: categories, required: true },

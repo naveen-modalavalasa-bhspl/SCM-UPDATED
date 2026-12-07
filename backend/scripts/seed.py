@@ -183,6 +183,8 @@ PAGE_TREE = [
      P.INSPECTION_VIEW, 44, "grp_warehouse"),
     ("wh_putaway", "/warehouse/putaway", "Put-away", "package",
      P.PUTAWAY_VIEW, 45, "grp_warehouse"),
+    ("wh_inward_corrections", "/warehouse/inward-corrections", "Inward Corrections",
+     "undo-2", P.page_view_code("wh_inward_corrections"), 45, "grp_warehouse"),
     ("wh_segregation", "/warehouse/stock-segregation", "Stock Segregation", "split",
      P.STOCK_VIEW, 46, "grp_warehouse"),
     # Code kept as `wh_stock_movements`: the live menu already carries a row under

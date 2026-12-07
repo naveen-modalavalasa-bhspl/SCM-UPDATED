@@ -324,7 +324,7 @@ class AllocationItem(CombinationMixin, Base):
     allocation = relationship("Allocation", back_populates="items")
 
 
-class MaterialRequest(Base):
+class MaterialRequest(OrgScopeColumns, Base):
     """The bridge from a short indent to procurement.
 
     Flow doc §4.2 raises it at inventory level; §5.1 has procurement approve it. It
@@ -333,7 +333,8 @@ class MaterialRequest(Base):
     """
     __tablename__ = "inv_material_requests"
     id = pk()
-    mr_no = Column(String(30), unique=True, nullable=False)
+    # 50, the width every document number has once it is built from codes (2026-11-12).
+    mr_no = Column(String(50), unique=True, nullable=False)
     mr_date = Column(Date, nullable=True)
     # backward pointer to the indent that ran short (business flow: each doc points back)
     indent_id = Column(BigInteger, index=True, nullable=True)
@@ -450,6 +451,13 @@ class StockAdjustment(OrgScopeColumns, Base):
     # Who the audit is waiting on, when a configured chain governs it. Written by this
     # module after every engine call and by `doc_registry` on an admin's Move.
     current_approver_name = Column(String(300), nullable=True)
+    # The document this audit corrects (2026-12-02): an INWARD_CORRECTION names the
+    # goods receipt whose stock it takes off. Soft ids — inventory is the base module and
+    # may not import the warehouse that owns the receipt; the warehouse validates them
+    # through `hooks.ON_ADJUSTMENT_SOURCE` and acts on them when the audit posts.
+    source_type = Column(String(30), nullable=True)
+    source_id = soft_fk()
+    source_no = Column(String(50), nullable=True)
     created_at = created_at_col()
     updated_at = updated_at_col()
 
@@ -485,6 +493,8 @@ class StockAdjustmentItem(CombinationMixin, Base):
     # prose. Stored as JSON beside the stock the movement carries on its ledger row.
     serial_numbers = Column(JSON, nullable=True)
     remarks = Column(String(500), nullable=True)
+    # The line of the source document this write-off corrects (an inward receipt line).
+    source_line_id = soft_fk()
 
     adjustment = relationship("StockAdjustment", back_populates="items")
 
