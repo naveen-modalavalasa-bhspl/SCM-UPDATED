@@ -125,7 +125,7 @@ PAGES: list[PageDef] = [
     PageDef("grp_consumption", "/consumption", "Consumption", module="consumption",
             icon="clipboard-check", sort_order=66),
     PageDef("con_record", "/consumption/new", "Record", parent="grp_consumption",
-            module="consumption", icon="plus-circle", sort_order=1),
+            module="consumption", icon="clipboard-list", sort_order=1),
     PageDef("con_entries", "/consumption", "My Entries", parent="grp_consumption",
             module="consumption", icon="list", sort_order=2),
     PageDef("grp_accounts", "/accounts", "Accounts", module="accounts",

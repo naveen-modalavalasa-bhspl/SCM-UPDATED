@@ -88,7 +88,7 @@ async def test_more_than_the_shelf_holds_is_refused_and_takes_nothing(db, make_u
     assert "GLV-1" in err.value.message          # the message names the item
     await db.rollback()
     assert await _free(db, wh, item) == Decimal("10")
-    assert (await service.list_entries(db, PageParams(), user))["total"] == 0
+    assert (await service.list_entries(db, PageParams(page=1, size=20), user))["total"] == 0
 
 
 async def test_a_point_the_user_does_not_hold_is_refused(db, make_user, monkeypatch):
@@ -100,7 +100,7 @@ async def test_a_point_the_user_does_not_hold_is_refused(db, make_user, monkeypa
 
 async def test_my_stock_lists_only_the_held_points(db, make_user, monkeypatch):
     user, wh, item = await _shelf(db, make_user, monkeypatch)
-    page = await service.my_stock(db, PageParams(), user)
+    page = await service.my_stock(db, PageParams(page=1, size=20), user)
     assert [r["item_code"] for r in page["items"]] == ["GLV-1"]
     assert page["items"][0]["available_qty"] == Decimal("10")
     other = Warehouse(code="LIP-C2", name="Elsewhere", warehouse_type="LIP",
@@ -110,7 +110,7 @@ async def test_my_stock_lists_only_the_held_points(db, make_user, monkeypatch):
     await inv.move_stock(db, item_id=item.id, qty=5, direction="IN", ref_type="GRN",
                          ref_id=2, ref_no="GRN-C-2", user=user, warehouse_id=other.id)
     await db.commit()
-    page = await service.my_stock(db, PageParams(), user)
+    page = await service.my_stock(db, PageParams(page=1, size=20), user)
     assert page["total"] == 1                       # still only the point it holds
 
 
@@ -129,7 +129,7 @@ async def test_a_serial_tracked_item_is_refused(db, make_user, monkeypatch):
     user, wh, item = await _shelf(db, make_user, monkeypatch, serial=True)
     with pytest.raises(ValidationError):
         await service.create(db, _entry(wh, item, 1), user)
-    page = await service.my_stock(db, PageParams(), user)
+    page = await service.my_stock(db, PageParams(page=1, size=20), user)
     assert page["items"][0]["recordable"] is False
 
 
