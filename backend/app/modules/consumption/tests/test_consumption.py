@@ -92,6 +92,7 @@ async def test_more_than_the_shelf_holds_is_refused_and_takes_nothing(db, make_u
         await service.create(db, _entry(wh, item, 11), user)
     assert "GLV-1" in err.value.message          # the message names the item
     await db.rollback()
+    await db.refresh(user)                      # expired by the rollback too
     assert await _free_ids(db, wh_id, item_id) == Decimal("10")
     assert (await service.list_entries(db, PageParams(page=1, size=20), user))["total"] == 0
 
