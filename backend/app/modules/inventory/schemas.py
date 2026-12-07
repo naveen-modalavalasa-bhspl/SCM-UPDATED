@@ -553,6 +553,8 @@ class AdjustmentItemIn(BaseModel):
     serial_numbers: Annotated[list[str], SerialList] = []
     unit_cost: float = 0.0
     remarks: str | None = None
+    # The line of the source document this write-off corrects (an inward correction).
+    source_line_id: int | None = None
 
 
 class AdjustmentIn(OrgScopeIn):
@@ -561,6 +563,10 @@ class AdjustmentIn(OrgScopeIn):
     # a bad value comes back as the app's own error shape rather than a Pydantic 422.
     reason: str
     remarks: str | None = None
+    # The document an INWARD_CORRECTION takes stock back off: "RECEIPT" and its id. The
+    # number is read by the server, never taken from the client.
+    source_type: str | None = None
+    source_id: int | None = None
     items: Annotated[list[AdjustmentItemIn], DocumentLines]
 
 
@@ -598,6 +604,7 @@ class AdjustmentItemOut(BaseModel):
     # the screen can say which of them died rather than only how many.
     serial_numbers: list[str] | None = None
     remarks: str | None = None
+    source_line_id: int | None = None
 
 
 class AdjustmentListRow(OrgScopeOut):
@@ -616,6 +623,10 @@ class AdjustmentListRow(OrgScopeOut):
     approved_by_name: str | None = None
     approved_at: datetime | None = None
     current_approver_name: str | None = None
+    # What an inward correction corrects, so the list and the detail can say so.
+    source_type: str | None = None
+    source_id: int | None = None
+    source_no: str | None = None
     created_at: datetime
 
 

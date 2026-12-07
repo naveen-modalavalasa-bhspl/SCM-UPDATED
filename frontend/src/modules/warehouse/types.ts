@@ -32,6 +32,52 @@ export interface ListParams {
   date_to?: string;
 }
 
+/* --------------------------------------------------------- inward corrections -- */
+
+/** One line of a posted inward, and what it can still give back (2026-12-02). */
+export interface InwardCorrectionLineRow {
+  line_id: number;
+  line_no: number;
+  item_id: number;
+  item_code: string | null;
+  item_name: string | null;
+  uom_code: string | null;
+  batch_id: number;
+  batch_no: string | null;
+  /** What the inward still carries. */
+  accepted_qty: number;
+  /** Already taken back off this line by an approved correction. */
+  corrected_qty: number;
+  /** Waiting on another correction's approval. */
+  pending_qty: number;
+  /** What the warehouse holds of this item and batch right now. */
+  on_shelf_qty: number;
+  /** The most this line can give back. */
+  adjustable_qty: number;
+  issued_or_moved_qty: number;
+}
+
+/** A posted inward in the Inward Corrections worklist, oldest first. */
+export interface InwardCorrectionRow {
+  receipt_id: number;
+  grn_no: string;
+  grn_date: string;
+  receipt_type: string;
+  status: string;
+  po_id: number | null;
+  po_no: string | null;
+  vendor_name: string | null;
+  invoice_no: string | null;
+  warehouse_id: number;
+  warehouse_name: string | null;
+  total_accepted_qty: number;
+  adjustable_total: number;
+  /** A whole inward can be cancelled only while all of it is still in the warehouse. */
+  can_cancel: boolean;
+  cancel_blocked_reason: string | null;
+  lines: InwardCorrectionLineRow[];
+}
+
 /* ---------------------------------------------------------------- statuses -- */
 
 export type ReceiptStatus =

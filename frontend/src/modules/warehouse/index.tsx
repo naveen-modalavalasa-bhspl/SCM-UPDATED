@@ -9,6 +9,7 @@ import QualityInspectionForm from "./pages/QualityInspectionForm";
 import OutboundQualityInspectionForm from "./pages/OutboundQualityInspectionForm";
 import Putaway from "./pages/Putaway";
 import PutawayForm from "./pages/PutawayForm";
+import InwardCorrections from "./pages/InwardCorrections";
 import MaterialIssues from "./pages/MaterialIssues";
 import MaterialIssueForm from "./pages/MaterialIssueForm";
 import Consignments from "./pages/Consignments";
@@ -77,6 +78,7 @@ export function WarehouseModule() {
 
         <Route path="putaway" element={<Putaway />} />
         <Route path="putaway/:id" element={<PutawayForm />} />
+        <Route path="inward-corrections" element={<InwardCorrections />} />
         {/* Warehouse → Vendor Purchase Return: draft list, form, review */}
         <Route path="purchase-returns" element={<PurchaseReturns />} />
         <Route path="purchase-returns/new" element={<PurchaseReturnForm />} />
@@ -139,6 +141,7 @@ export function WarehouseModule() {
 
       <Route path="putaway" element={<Putaway />} />
       <Route path="putaway/:id" element={<PutawayForm />} />
+      <Route path="inward-corrections" element={<InwardCorrections />} />
       <Route path="purchase-returns" element={<PurchaseReturns />} />
       <Route path="purchase-returns/new" element={<PurchaseReturnForm />} />
       <Route path="purchase-returns/:id" element={<PurchaseReturnDetail />} />

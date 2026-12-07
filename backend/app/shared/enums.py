@@ -125,6 +125,10 @@ class AdjustmentReason(str, Enum):
     EXPIRY = "EXPIRY"
     QUALITY_REJECTION = "QUALITY_REJECTION"
     OPENING_BALANCE = "OPENING_BALANCE"
+    # Stock that was booked in on an inward but is not physically there (2026-12-02).
+    # The audit carries `source_*` pointing at the inward it corrects; see
+    # `warehouse/inward_correction.py`.
+    INWARD_CORRECTION = "INWARD_CORRECTION"
     OTHER = "OTHER"
 
 

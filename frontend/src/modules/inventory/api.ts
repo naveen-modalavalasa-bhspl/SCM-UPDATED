@@ -684,6 +684,14 @@ export const getAuditItems = (warehouseId: number, search?: string) =>
     params: { warehouse_id: warehouseId, search: search || undefined },
   }).then((r) => r.data);
 
+/** The audit lines that correct one inward, spread over the bins its stock sits in. */
+export const getInwardCorrectionPlan = (
+  receiptId: number, mode: import("./types").InwardCorrectionMode,
+) =>
+  api.get<import("./types").InwardCorrectionPlan>(
+    `/api/warehouse/inward-corrections/${receiptId}/plan`, { params: { mode } },
+  ).then((r) => r.data);
+
 export const getAuditLots = (warehouseId: number, itemId: number) =>
   api.get<import("./types").AuditLot[]>("/api/warehouse/stock-audit/lots", {
     params: { warehouse_id: warehouseId, item_id: itemId },

@@ -25,6 +25,7 @@ const REASONS = [
   { value: "EXCESS", label: "Found stock" },
   { value: "SHORTAGE", label: "Shortage" },
   { value: "QUALITY_REJECTION", label: "Quality rejection" },
+  { value: "INWARD_CORRECTION", label: "Inward correction" },
   { value: "OPENING_BALANCE", label: "Opening balance" },
   { value: "OTHER", label: "Other" },
 ];
@@ -317,6 +318,7 @@ export function StockAdjustmentsView() {
           <>
             <SheetSection title="Details">
               <SheetRow label="Reason" value={reasonLabel(selected.reason)} />
+              {selected.source_no && <SheetRow label="Corrects inward" value={selected.source_no} />}
               <SheetRow label="Raised By" value={selected.created_by_name} />
               <SheetRow label="Created At" value={selected.created_at ? new Date(selected.created_at).toLocaleString() : "-"} />
               {selected.status === "PENDING_APPROVAL" && (

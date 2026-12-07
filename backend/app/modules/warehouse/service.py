@@ -29444,6 +29444,24 @@ def _register_audit_write_off_hook() -> None:
 
 _register_audit_write_off_hook()
 
+
+def _register_inward_correction_hooks() -> None:
+    """An inward correction is a stock audit that names the receipt it corrects. Inventory
+    cannot import the warehouse (rule 5), so the receipt side is handed over by hook:
+    one to validate the source when the audit is raised, one to correct the inward when
+    it posts. See `inward_correction`.
+    """
+    from app.modules.inventory import hooks as inv_hooks
+    from app.modules.warehouse import inward_correction
+
+    if inward_correction.validate_source not in inv_hooks.ON_ADJUSTMENT_SOURCE:
+        inv_hooks.ON_ADJUSTMENT_SOURCE.append(inward_correction.validate_source)
+    if inward_correction.apply_on_post not in inv_hooks.ON_ADJUSTMENT_OUT:
+        inv_hooks.ON_ADJUSTMENT_OUT.append(inward_correction.apply_on_post)
+
+
+_register_inward_correction_hooks()
+
 # ---------------- Outbound Quality Inspection ----------------
 
 async def get_outbound_inspection(db: AsyncSession, inspection_id: int) -> m.OutboundInspection:

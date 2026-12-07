@@ -1,10 +1,10 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { useNavigate } from "react-router-dom";
+import { useNavigate, useSearchParams } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   AlertTriangle, CalendarX, Check, CheckCircle2, ClipboardList, Layers, MapPin,
   MoreHorizontal, PackageX, Plus, Search, ShieldAlert, StickyNote, Tag, Trash2,
-  TrendingDown, XCircle,
+  TrendingDown, Undo2, XCircle,
 } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
 import {
@@ -16,11 +16,14 @@ import {
 import { alerts } from "@/modules/alerts";
 import { claimError, isAnnouncedGlobally } from "@/shared/api/errors";
 import {
-  createStockAdjustment, getAuditItems, getAuditLots, getAuditSources, getWarehouses,
+  createStockAdjustment, getAuditItems, getAuditLots, getAuditSources, getInwardCorrectionPlan,
+  getWarehouses,
 } from "../api";
 import { WriteOffPicker } from "../components/WriteOffPicker";
 import { fmt } from "../auditPick";
-import type { AuditItemOption, AuditLot, AuditMode, StockAdjustment } from "../types";
+import type {
+  AuditItemOption, AuditLot, AuditMode, InwardCorrectionMode, StockAdjustment,
+} from "../types";
 
 /**
  * New stock audit — a full document form (2026-10-31).
@@ -42,6 +45,13 @@ const REASONS: { value: string; label: string; hint: string; icon: LucideIcon }[
   { value: "OTHER", label: "Other write-off", hint: "Explain in the remarks", icon: MoreHorizontal },
 ];
 
+/** The reason an inward correction carries. It is not in the radio group below: it only
+ *  exists with an inward to correct, so the form sets it when opened from one. */
+const INWARD_REASON = {
+  value: "INWARD_CORRECTION", label: "Inward correction",
+  hint: "Booked in, but not there", icon: Undo2,
+};
+
 const TRACKING_LABEL: Record<string, string> = {
   SERIAL: "Serial", IMEI: "IMEI", ASSET: "Asset code", CONSUMABLE: "Code", NONE: "By count",
 };
@@ -56,6 +66,8 @@ interface Draft {
   picked: number;
   note: string;
   showNote: boolean;
+  /** The line of the inward this write-off corrects (inward corrections only). */
+  sourceLineId?: number;
 }
 
 type LineState = "uncounted" | "over" | "invalid" | "match" | "needs-codes" | "ready";
@@ -120,6 +132,33 @@ export default function StockAuditFormPage() {
   const [pickerKey, setPickerKey] = useState<string | null>(null);
   const [touched, setTouched] = useState(false);
 
+  // Opened from Inward Corrections (2026-12-02): `?inward=<receipt id>&mode=cancel|adjust`.
+  // The server plans the lines (every lot the inward's stock sits in, and how much of it
+  // comes off) and this form is filled from that. Everything past that is an ordinary
+  // audit: the count, the codes, the approver.
+  const [params] = useSearchParams();
+  const inwardId = Number(params.get("inward")) || 0;
+  const inwardMode: InwardCorrectionMode = params.get("mode") === "cancel" ? "cancel" : "adjust";
+  const plan = useQuery({
+    queryKey: ["inward-correction-plan", inwardId, inwardMode],
+    queryFn: () => getInwardCorrectionPlan(inwardId, inwardMode),
+    enabled: inwardId > 0, staleTime: 0, retry: false,
+  });
+  const primed = useRef(false);
+  useEffect(() => {
+    if (!plan.data || primed.current) return;
+    primed.current = true;
+    const p = plan.data;
+    setWarehouseId(String(p.receipt.warehouse_id));
+    setRemarks((cur) => cur || `Correcting inward ${p.receipt.grn_no}`);
+    setLines(p.lines.flatMap((pl) => pl.lots.map((lot) => ({
+      key: `${lotKey(pl.item.item_id, lot)}:${pl.line_id}`,
+      item: pl.item, lot,
+      counted: String(Number((lot.system_qty - lot.write_off).toFixed(3))),
+      codes: [], picked: 0, note: "", showNote: false, sourceLineId: pl.line_id,
+    }))));
+  }, [plan.data]);
+
   const { data: warehouses = [] } = useQuery({ queryKey: ["warehouses"], queryFn: getWarehouses });
   const wh = Number(warehouseId) || 0;
 
@@ -144,7 +183,9 @@ export default function StockAuditFormPage() {
   const uncounted = states.filter((s) => s.state === "uncounted");
   const blockers = [
     !wh && "Choose the warehouse being audited.",
-    !lines.length && "Add at least one item to count.",
+    !lines.length && (inwardId
+      ? (plan.isLoading ? "Loading the inward…" : "Nothing of this inward is left in the warehouse to correct.")
+      : "Add at least one item to count."),
     uncounted.length > 0 && `Count ${uncounted.length} line${uncounted.length === 1 ? "" : "s"}, or remove ${uncounted.length === 1 ? "it" : "them"}.`,
     problems.length > 0 && `${problems.length} count${problems.length === 1 ? " is" : "s are"} above the system figure or not a valid number.`,
     needCodes.length > 0 && `Pick the codes for ${needCodes.length} write-off${needCodes.length === 1 ? "" : "s"}.`,
@@ -161,9 +202,11 @@ export default function StockAuditFormPage() {
     mutationFn: () => createStockAdjustment({
       ...scopePayload(),
       warehouse_id: wh,
-      reason,
+      reason: inwardId ? INWARD_REASON.value : reason,
       remarks: remarks.trim() || null,
+      ...(inwardId ? { source_type: "RECEIPT", source_id: inwardId } : {}),
       items: states.map(({ line, shortfall }) => ({
+        source_line_id: line.sourceLineId,
         item_id: line.item.item_id,
         batch_id: line.lot.batch_id,
         bin_id: line.lot.bin_id,
@@ -187,6 +230,7 @@ export default function StockAuditFormPage() {
         });
       }
       void qc.invalidateQueries({ queryKey: ["stock-adjustments"] });
+      void qc.invalidateQueries({ queryKey: ["inward-corrections"] });
       nav(`/inventory/adjustments?review=${saved.id}`);
     },
     onError: (error) => {
@@ -241,21 +285,48 @@ export default function StockAuditFormPage() {
     };
   }, [sources.data, pickerLine, lines]);
 
-  const reasonMeta = REASONS.find((r) => r.value === reason)!;
+  const reasonMeta = inwardId ? INWARD_REASON : REASONS.find((r) => r.value === reason)!;
 
   return (
     <div className="pb-24 md:pb-6">
       <PageHeader
         eyebrow="Inventory"
-        title="New stock audit"
-        back={{ to: "/inventory/adjustments", label: "Back to Stock audits" }}
+        title={inwardId ? `Correct inward ${plan.data?.receipt.grn_no ?? ""}`.trim() : "New stock audit"}
+        back={inwardId
+          ? { to: "/warehouse/inward-corrections", label: "Back to Inward corrections" }
+          : { to: "/inventory/adjustments", label: "Back to Stock audits" }}
       />
       <div className="mb-5">
         <DocumentNumberCard docType="adj" value={scope} ready exclusive showInvalid={scopeTouched}
                             onChange={(patch) => setScope((current) => ({ ...current, ...patch }))} />
       </div>
 
-      <div className="mb-4 flex items-start gap-3 rounded-2xl border border-bad/20 bg-gradient-to-r from-bad-bg/70 to-content1 px-4 py-3">
+      {inwardId > 0 && (
+        <Card className="mb-4 p-4">
+          {plan.isLoading ? <p className="text-sm text-muted">Loading the inward…</p>
+            : plan.data ? (
+              <div className="flex items-start gap-3">
+                <span className="grid h-9 w-9 shrink-0 place-items-center rounded-xl bg-brand text-white"><Undo2 className="h-4 w-4" /></span>
+                <div className="min-w-0 text-sm">
+                  <p className="font-semibold text-ink">
+                    {inwardMode === "cancel" ? "Cancelling" : "Correcting"} inward {plan.data.receipt.grn_no}
+                  </p>
+                  <p className="truncate text-muted">
+                    {[plan.data.receipt.vendor_name, plan.data.receipt.po_no ? `PO ${plan.data.receipt.po_no}` : null,
+                      plan.data.receipt.warehouse_name, plan.data.receipt.grn_date].filter(Boolean).join(" · ")}
+                  </p>
+                  <p className="mt-1 text-muted">
+                    Only stock still in the warehouse can come off. Once an approver signs, the stock leaves the shelf,
+                    the inward's received quantity falls to match{inwardMode === "cancel" ? " (the whole inward is cancelled)" : ""},
+                    and the purchase order is owed the difference again.
+                  </p>
+                </div>
+              </div>
+            ) : <ErrorBanner error={plan.error} />}
+        </Card>
+      )}
+
+      {!inwardId && <div className="mb-4 flex items-start gap-3 rounded-2xl border border-bad/20 bg-gradient-to-r from-bad-bg/70 to-content1 px-4 py-3">
         <span className="grid h-9 w-9 shrink-0 place-items-center rounded-xl bg-bad text-white"><TrendingDown className="h-4 w-4" /></span>
         <div className="text-sm">
           <p className="font-semibold text-ink">A stock audit only records what is short.</p>
@@ -265,7 +336,7 @@ export default function StockAuditFormPage() {
             shelf but not in the system comes in on a goods receipt, never on an audit.
           </p>
         </div>
-      </div>
+      </div>}
 
       <div className="grid grid-cols-1 items-start gap-4 xl:grid-cols-[minmax(0,1fr)_320px]">
         <div className="min-w-0 space-y-4">
@@ -274,9 +345,9 @@ export default function StockAuditFormPage() {
             <h2 className="mb-4 text-sm font-semibold uppercase tracking-wider text-muted">Audit details</h2>
             <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
               <Field label="Warehouse" required
-                     hint={lines.length ? "Remove the lines below to change the warehouse." : "The point whose shelves are being counted."}>
+                     hint={inwardId ? "The warehouse this inward was received at." : lines.length ? "Remove the lines below to change the warehouse." : "The point whose shelves are being counted."}>
                 <Select ariaLabel="Warehouse" value={warehouseId}
-                        isDisabled={lines.length > 0}
+                        isDisabled={lines.length > 0 || inwardId > 0}
                         placeholder="Choose a warehouse"
                         options={(warehouses as any[]).map((w) => ({ value: String(w.id), label: w.name }))}
                         onChange={(v) => setWarehouseId(v || "")} />
@@ -286,8 +357,15 @@ export default function StockAuditFormPage() {
               </Field>
             </div>
 
-            <p className="mb-2 mt-5 text-sm font-medium text-body">Why stock is being written off</p>
-            <div role="radiogroup" aria-label="Write-off reason" className="grid grid-cols-2 gap-2 sm:grid-cols-3">
+            {inwardId > 0 && (
+              <p className="mt-5 flex items-center gap-2 rounded-xl border border-line bg-content2/50 px-3 py-2 text-sm">
+                <Undo2 className="h-4 w-4 text-brand" />
+                <span className="font-semibold text-ink">{INWARD_REASON.label}</span>
+                <span className="text-muted">: stock that was booked in on the inward but is not there.</span>
+              </p>
+            )}
+            {!inwardId && <p className="mb-2 mt-5 text-sm font-medium text-body">Why stock is being written off</p>}
+            {!inwardId && <div role="radiogroup" aria-label="Write-off reason" className="grid grid-cols-2 gap-2 sm:grid-cols-3">
               {REASONS.map(({ value, label, hint, icon: Icon }) => {
                 const active = value === reason;
                 return (
@@ -305,7 +383,7 @@ export default function StockAuditFormPage() {
                   </button>
                 );
               })}
-            </div>
+            </div>}
           </Card>
 
           {/* ── The count ───────────────────────────────────────────────── */}
@@ -432,7 +510,7 @@ export default function StockAuditFormPage() {
               </div>
             )}
 
-            <AddLineBar warehouseId={wh} existing={new Set(lines.map((l) => l.key))} onAdd={addLots} />
+            {!inwardId && <AddLineBar warehouseId={wh} existing={new Set(lines.map((l) => l.key))} onAdd={addLots} />}
           </Card>
         </div>
 

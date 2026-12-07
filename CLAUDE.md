@@ -360,6 +360,65 @@ new document with its own approval, never a number changed under a signature.
   test_ceiling.py`, `inventory/tests/test_mr_quantity_ceiling.py`, `procurement/tests/
   test_quantity_ceiling.py`.
 
+### Inward corrections: an inward that booked in more than was there (2026-12-02)
+
+A posted goods receipt cannot be cancelled ("raise a purchase return"), and a stock audit starts
+from a SHELF, not from the document the goods arrived on. So a store that booked in 100 where
+80 stood on the pallet had no way to say "that inward was wrong" — the 20 could only be written
+off as a shortage, leaving the receipt, the PO and the paperwork saying 100. Production had
+**zero** stock audits ever raised, because the people who inward goods mostly held neither
+`stock.adjust` nor the Stock Audit page (grant gaps, see below).
+
+**An inward correction IS a stock audit** — reason `INWARD_CORRECTION` — that names the receipt it
+corrects (`inv_adjustments.source_type/source_id/source_no`, `inv_adjustment_items.source_line_id`).
+It reuses everything an audit is: the STOCK_ADJUSTMENT approver chain, per-lot code picks,
+`move_stock_out`, the ledger. What `warehouse/inward_correction.py` adds:
+
+- **The worklist** (`GET /api/warehouse/inward-corrections`, page `wh_inward_corrections`, gated
+  on `stock.adjust`): posted PURCHASE / DIRECT inwards, **OLDEST FIRST** (`grn_date, id`), each
+  line with `accepted_qty`, `pending_qty`, `on_shelf_qty` and `adjustable_qty`.
+- **The plan** (`GET /{receipt_id}/plan?mode=cancel|adjust`): the audit's lines for one inward,
+  spread over the lots (bins) the stock sits in — the bin the inward was put away to first, then
+  the biggest lot (`spread`). `cancel` plans every line coming off in full and REFUSES, naming the
+  line and how much is left, if any of it has gone. The Stock Audit form opens pre-filled from it
+  (`/inventory/adjustments/new?inward=<id>&mode=cancel|adjust`); the reason is fixed and no
+  other item can be added.
+- **"Stock" means what is STILL IN THE WAREHOUSE.** `adjustable_qty = max(0, min(accepted - claimed,
+  on_shelf))`. Issued or moved goods have left and are not the inward's to give back. A whole
+  inward can be cancelled only while every line of it is entirely on the shelf.
+- **A pending correction is a claim on the line** (`_open_claims`), exactly as a draft receipt is a
+  claim on an order: two people correcting one inward must not each be offered the whole of it.
+  Rejecting it releases the claim (only PENDING ones count; an approved one has already lowered the line).
+- **On POST the inward follows its stock**, inside the posting transaction
+  (`apply_on_post`, registered on `ON_ADJUSTMENT_OUT`): the line's `received_qty` and
+  `accepted_qty` fall by what was taken, `corrected_qty` keeps the original, the receipt totals
+  are recomputed, a receipt with nothing left on any line becomes CANCELLED, and
+  `_sync_po_receipt_status` re-derives the PO — **so the quantity is owed again** and the order
+  reappears in the Material Inward dropdown. `po_received_by_line` sums `received_qty`, which is
+  why the line is lowered rather than left alone.
+- **Validated when RAISED** (`validate_source` on the new `ON_ADJUSTMENT_SOURCE` hook): the receipt
+  is posted, correctable, in this warehouse; every line names a line of THIS receipt, same item
+  and batch; no line is asked for more than it still carries less what is already claimed.
+  Inventory cannot import the warehouse (rule 5), so both are hooks.
+
+What fails SILENTLY if narrowed: stock is kept per item + batch + location, NOT per inward, so
+two inwards of one unbatched item share a pool and each shows the pool; the audit's own check
+against the shelf is what stops two corrections drawing the same units. Do not attribute the pool
+to inwards "oldest first" — issues draw FEFO, so the oldest goods are the ones already gone.
+
+**Codes**: a coded lot (serial / IMEI / asset / packs) still needs its picks, exactly as on any
+audit; nothing is auto-picked for a serial. Units a correction retires are removed from the
+receipt line's `serial_numbers` / `imei_numbers`.
+
+**Permissions**: `stock.adjust` raises and sees it, `stock.adjust.approve` signs it — no new code.
+`page.wh_inward_corrections.view` inherits from `stock.adjust`. On the live data the roles that
+INWARD goods (`*_inventory_in_charge`, `jp_23_floor_incharge`) lacked `stock.adjust`, and
+`jp_22_store_keeper` had the page but not the permission: grant both where users should correct.
+
+Tests: `warehouse/tests/test_inward_correction_rules.py` (pure), `test_inward_correction.py` (DB),
+`warehouse/tests/InwardCorrections.test.tsx`, `inventory/tests/inward-correction-form.test.tsx`.
+Migration `4352f066f3a2` (additive columns only).
+
 ### An order is received ONCE, and what it still owes is READ (2026-09-08)
 
 BHS/104/2026-27/PO0013 was received in full by REC0031 and then, the next day, in full

@@ -771,6 +771,7 @@ PAGE_VIEW_CODES: list[tuple[str, str, str]] = [
     ("wh_qc", "warehouse", "Warehouse » Quality Inspection"),
     ("wh_qc_outward", "warehouse", "Warehouse » Outward QC"),
     ("wh_putaway", "warehouse", "Warehouse » Put-away"),
+    ("wh_inward_corrections", "warehouse", "Warehouse » Inward Corrections"),
     # Added late (migration d2e3f4a5b6c7 put them on the menu after this catalogue
     # was written), so both fell back to `stock.view` — a code twelve roles hold and
     # nine other pages share. Unticking them on Job Profiles did nothing.
@@ -960,6 +961,9 @@ INHERITS_GRANTS_FROM.update({
     # Stock Audit comes back on the rail (2026-09-24). The screen was always gated on
     # `stock.adjust`, so it lands with exactly the people who could open it by URL.
     page_view_code("inv_adjustments"): STOCK_ADJUST,
+    # Inward Corrections raises a stock audit (reason INWARD_CORRECTION), so it lands with
+    # exactly the people who can raise one (2026-12-02).
+    page_view_code("wh_inward_corrections"): STOCK_ADJUST,
     # The supplier register (2026-08-24). Not fail-closed: every route behind it is
     # already gated on `vendor.portal.manage`, the code that has governed minting a
     # vendor login since the portal landed, so whoever holds it today opens the screen

@@ -385,6 +385,10 @@ export const rejectOutboundInspection = (id: number, comments: string) =>
 export const listPutaways = (params: ListParams = {}) =>
   get<Page<Putaway>>(`${BASE}/putaways`, params);
 
+/** Posted inwards, oldest first, with what each line can still give back (2026-12-02). */
+export const listInwardCorrections = (params: ListParams & { has_stock?: boolean } = {}) =>
+  get<Page<import("./types").InwardCorrectionRow>>(`${BASE}/inward-corrections`, params);
+
 export const getPutaway = (id: number) => get<Putaway>(`${BASE}/putaways/${id}`);
 
 /**

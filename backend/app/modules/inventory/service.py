@@ -2577,7 +2577,8 @@ async def release_for_indent(db: AsyncSession, indent_id: int) -> Decimal:
 # still read; they are simply not offered, and not accepted, on a new one.
 AUDIT_REASONS = (
     AdjustmentReason.CYCLE_COUNT, AdjustmentReason.DAMAGE, AdjustmentReason.EXPIRY,
-    AdjustmentReason.SHORTAGE, AdjustmentReason.QUALITY_REJECTION, AdjustmentReason.OTHER,
+    AdjustmentReason.SHORTAGE, AdjustmentReason.QUALITY_REJECTION,
+    AdjustmentReason.INWARD_CORRECTION, AdjustmentReason.OTHER,
 )
 
 
@@ -2781,6 +2782,24 @@ async def create_stock_adjustment(db: AsyncSession, data, user) -> StockAdjustme
             f"{data.reason!r} is not a stock audit reason. A stock audit only writes "
             f"stock off; use one of: {', '.join(valid_reasons)}. Stock that arrives "
             "comes in on a goods receipt.")
+    # An INWARD_CORRECTION is the one audit that names a source document, and then every
+    # line must say which line of it it corrects. The warehouse checks the document
+    # itself (`hooks.ON_ADJUSTMENT_SOURCE`); this is only the shape.
+    # `getattr`: callers other than the HTTP layer pass lighter objects than the schema.
+    source_type = getattr(data, "source_type", None)
+    source_id = getattr(data, "source_id", None)
+    is_inward_correction = data.reason == AdjustmentReason.INWARD_CORRECTION.value
+    if is_inward_correction:
+        if source_type != "RECEIPT" or not source_id:
+            raise ValidationError(
+                "An inward correction must name the inward it corrects.")
+        if any(not getattr(line, "source_line_id", None) for line in data.items):
+            raise ValidationError(
+                "Every line of an inward correction must name the line of the inward "
+                "it corrects.")
+    elif source_type or source_id:
+        raise ValidationError(
+            "Only an inward correction names a source document.")
 
     # Validated before anything is written. An adjustment naming an item that is not
     # in the master used to be accepted, snapshot its code as NULL, and then fail on
@@ -2851,6 +2870,14 @@ async def create_stock_adjustment(db: AsyncSession, data, user) -> StockAdjustme
             await hooks.fire_adjustment_validate(db, data.warehouse_id, item_data, qty)
         plans.append((item_data, item, system_qty, physical_qty, qty))
 
+    source_no = None
+    if is_inward_correction:
+        if not any(plan[4] > 0 for plan in plans):
+            raise ValidationError(
+                "Nothing to correct: every line still matches what the system holds.")
+        source_no = await hooks.fire_adjustment_source(
+            db, data, [(plan[0], plan[4]) for plan in plans], user)
+
     # Whose paper it is on (2026-11-11): selected, opening on the default organisation.
     from app.platform.doc_numbering import scope as org_scope
     scope = await org_scope.resolve_free(db, data)
@@ -2864,6 +2891,9 @@ async def create_stock_adjustment(db: AsyncSession, data, user) -> StockAdjustme
         remarks=data.remarks,
         created_by_id=getattr(user, "id", None),
         created_by_name=getattr(user, "full_name", None),
+        source_type=source_type if is_inward_correction else None,
+        source_id=source_id if is_inward_correction else None,
+        source_no=source_no,
     )
     if scope:
         org_scope.stamp_with_project(adjustment, scope)
@@ -2898,6 +2928,8 @@ async def create_stock_adjustment(db: AsyncSession, data, user) -> StockAdjustme
             unit_cost=cost,
             serial_numbers=item_data.serial_numbers or None,
             remarks=item_data.remarks,
+            source_line_id=(getattr(item_data, "source_line_id", None)
+                            if is_inward_correction else None),
             # The exact combination this line counted; `combination_any` marks a line
             # that named none, so posting draws from whichever brand stands there.
             brand_id=combo[0] if combo else 0,

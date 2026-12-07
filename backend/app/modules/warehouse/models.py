@@ -199,6 +199,11 @@ class ReceiptItem(CombinationMixin, Base):
     accepted_qty = Column(QTY, nullable=False, default=0)
     rejected_qty = Column(QTY, nullable=False, default=0)
     short_qty = Column(QTY, nullable=False, default=0)
+    # Taken back off this line by an approved inward correction (2026-12-02). Posting the
+    # correction lowers `received_qty` and `accepted_qty` so the document, the PO and the
+    # stock all read the true figure; this keeps what was corrected away, so the
+    # original is never lost: received at entry = received_qty + corrected_qty.
+    corrected_qty = Column(QTY, nullable=False, default=0, server_default="0")
     rate = Column(RATE, nullable=True)
     amount = Column(MONEY, nullable=True)
 

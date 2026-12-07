@@ -40,6 +40,7 @@ from app.modules.warehouse import box_codes
 from app.modules.warehouse import issue_labels as doc_labels
 from app.modules.warehouse import packing as wh_packing
 from app.modules.warehouse import audit_writeoff
+from app.modules.warehouse import inward_correction
 from app.platform.rbac.permissions import STOCK_ADJUST
 from app.platform.rbac.permissions import (
     STOCK_EDIT_APPROVE, STOCK_EDIT_CREATE, STOCK_EDIT_VIEW,
@@ -1753,6 +1754,29 @@ async def stock_audit_sources(warehouse_id: int, item_id: int, batch_id: int = 0
         db, warehouse_id=warehouse_id, item_id=item_id, batch_id=batch_id,
         bin_id=bin_id, user=user, brand_id=brand_id, variant_id=variant_id,
         model_id=model_id)
+
+
+# Inward corrections (2026-12-02): take stock back off an inward that booked in more than
+# was there. The worklist is the posted inwards, oldest first; the plan is the audit's lines
+# for one of them. Raising the correction is the ordinary stock-audit POST.
+# ---------------------------------------------------------------------------
+
+@router.get("/inward-corrections")
+async def inward_corrections(params: PageParams = Depends(), warehouse_id: int | None = None,
+                             search: str | None = None, item_id: int | None = None,
+                             date_from: date | None = None, date_to: date | None = None,
+                             has_stock: bool = True, db: AsyncSession = Depends(get_db),
+                             user=Depends(require_permission(STOCK_ADJUST))):
+    return await inward_correction.worklist(
+        db, params, user, warehouse_id=warehouse_id, search=search, item_id=item_id,
+        date_from=date_from, date_to=date_to, has_stock=has_stock)
+
+
+@router.get("/inward-corrections/{receipt_id}/plan")
+async def inward_correction_plan(receipt_id: int, mode: str = "adjust",
+                                 db: AsyncSession = Depends(get_db),
+                                 user=Depends(require_permission(STOCK_ADJUST))):
+    return await inward_correction.plan(db, receipt_id, user, mode)
 
 
 @router.get("/attachments", response_model=list[s.AttachmentRead])
