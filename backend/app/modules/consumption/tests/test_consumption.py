@@ -54,10 +54,14 @@ def _entry(wh, item, qty, **kw):
         ConsumptionLineIn(item_id=item.id, quantity=Decimal(str(qty)))], **kw)
 
 
-async def _free(db, wh, item) -> Decimal:
+async def _free_ids(db, warehouse_id, item_id) -> Decimal:
     return Decimal(str(await db.scalar(
         select(func.coalesce(func.sum(Stock.available_qty), 0)).where(
-            Stock.warehouse_id == wh.id, Stock.item_id == item.id))))
+            Stock.warehouse_id == warehouse_id, Stock.item_id == item_id))))
+
+
+async def _free(db, wh, item) -> Decimal:
+    return await _free_ids(db, wh.id, item.id)
 
 
 async def test_saving_takes_the_stock_off_and_writes_the_ledger(db, make_user, monkeypatch):
@@ -83,11 +87,12 @@ async def test_wastage_posts_under_its_own_head_and_needs_a_reason(db, make_user
 
 async def test_more_than_the_shelf_holds_is_refused_and_takes_nothing(db, make_user, monkeypatch):
     user, wh, item = await _shelf(db, make_user, monkeypatch)
+    wh_id, item_id = wh.id, item.id           # a rollback expires the ORM objects
     with pytest.raises(ValidationError) as err:
         await service.create(db, _entry(wh, item, 11), user)
     assert "GLV-1" in err.value.message          # the message names the item
     await db.rollback()
-    assert await _free(db, wh, item) == Decimal("10")
+    assert await _free_ids(db, wh_id, item_id) == Decimal("10")
     assert (await service.list_entries(db, PageParams(page=1, size=20), user))["total"] == 0
 
 

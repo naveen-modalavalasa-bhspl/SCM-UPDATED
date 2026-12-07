@@ -1610,6 +1610,29 @@ same day; migration `f4c6e8a0b2d4`):
 
 ---
 
+### Consumption: end users record what they used, against the stock they hold (2026-12-07)
+
+`modules/consumption` (`con_consumptions`, `con_consumption_items`), screens under **Consumption**
+(`/consumption/new`, `/consumption`, `/consumption/:id`). It sits last in the chain, beside accounts,
+and imports only inventory.
+
+- **Whose stock:** the points whose SHELF the login holds (`locations.held_location_ids`, per post,
+  `subtree=False`) — never the reportees', and not merely the points it can see. `consumption.view_all`
+  widens the LIST, not what may be recorded.
+- **Posts at once, reversed never edited.** Saving goes through `move_stock_out` under `RefType.CONSUMPTION`
+  or `RefType.WASTAGE` — the same two heads the CAMS clinic feed posts, never summed into one row. Each line
+  stores the `slices` it drew, so `reverse` puts back exactly that, at the rate it left at, once.
+- **A line names a shelf row** (item + bin + batch + brand/variant/model) shown on My Stock, so the draw is
+  that row only. Project-held stock is not offered (`move_stock_out` draws the no-project pool).
+- **Serial and IMEI items are refused** (`untrackable`): they are named unit by unit and an entry by quantity
+  would leave `whs_serial_numbers` saying "in stock". Items tracked only by asset/consumable code ARE recorded
+  by quantity, exactly as the CAMS feed does, so those unit rows are NOT retired — a known gap.
+- Wastage needs a reason; a future date is refused; `my_stock` selects columns, never `SELECT *` (JSON column).
+- New permissions `consumption.view / create / reverse / view_all` and pages `con_record`, `con_entries` are
+  fail-closed (Admin only until a job profile ticks them). Migration `f6b8d0a2c4e7` (idempotent).
+- Tests: `consumption/tests/test_consumption_rules.py` (pure), `test_consumption.py` (DB), `frontend/.../
+  consumption/tests/rules.test.ts`.
+
 ## Running at scale, and the attachment rule (2026-09-03)
 
 Three read-only reviews (load rating, field readiness, security) rated the system at
