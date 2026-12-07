@@ -706,7 +706,8 @@ async def _resolve_ladder_chain(db, wf, stages, context: dict, user,
     # Rule 4: a raiser who is at the end of the chain (or the top of the hierarchy) has
     # no one above them — the document is theirs, so it is NOT sent to a stand-in.
     if (not chain and policy == ladder.POLICY_INDEPENDENT
-            and await ladder.raiser_is_final(db, stages, requester_position_id)):
+            and await ladder.raiser_is_final(db, stages, requester_position_id,
+                                             getattr(user, "id", None))):
         return chain, independent_fallback
     if not chain and policy == ladder.POLICY_INDEPENDENT:
         chain = await ladder.fallback_chain(db, fallback_position_id, user.id)
@@ -2485,6 +2486,20 @@ async def pending_for_user(db, user, doc_types: list[str] | None = None) -> list
         .order_by(Pending.created_at.desc())
     )).all()
     return [_pending_row(row) for row in rows]
+
+
+async def pending_ageing_for_user(db, user, doc_types: list[str] | None = None) -> dict:
+    """How long this login's queue has been waiting (2026-11-20): how many have waited
+    past the attention mark (12 h), and how many sit at their FINAL rung past the
+    escalation limit (24 h) — nobody above to move them to. Same conditions as the
+    counts below, so the card can never disagree with the list."""
+    from app.platform.workflow import escalation
+
+    conditions = _pending_conditions(user, doc_types)
+    other_hat = await other_hat_condition(db, user, doc_types)
+    if other_hat is not None:
+        conditions.append(other_hat)
+    return await escalation.ageing_counts(db, conditions)
 
 
 async def pending_counts_for_user(db, user,

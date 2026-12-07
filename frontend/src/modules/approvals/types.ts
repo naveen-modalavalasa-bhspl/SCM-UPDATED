@@ -8,6 +8,13 @@ export interface PendingApproval {
   requested_by_name?: string | null;
   amount?: number | null;
   waiting_since?: string | null;
+  /** Hours at THIS rung, whether it is the ladder's last rung, and the two limits
+   *  (2026-11-20, MoM point 2): amber past `attention_hours`, red when the final rung
+   *  has waited past `escalate_after_hours` (it cannot move up). */
+  waiting_hours?: number | null;
+  is_final_rung?: boolean;
+  attention_hours?: number;
+  escalate_after_hours?: number;
   due_at?: string | null;
   current_stage_name?: string | null;
   approver_name?: string | null;
@@ -207,6 +214,9 @@ export interface ApprovalIndentLine {
   remarks?: string | null;
   is_excluded?: boolean;
   excluded_by_name?: string | null;
+  /** SCM_0153: excluded so far at the levels below (whole or part), and why. */
+  excluded_quantity?: number;
+  exclusion_reason?: string | null;
   /** Set by the review screen: what an allocation already covers on this line. The
    *  field edits only what is left, and the server is sent the two added together. */
   served_quantity?: number;
@@ -300,6 +310,8 @@ export interface ApprovalIndent {
   created_at: string;
   items: ApprovalIndentLine[];
   excluded_items?: ApprovalIndentLine[];
+  /** A level below has signed: each line's ceiling is what it APPROVED (SCM_0143). */
+  has_previous_approval?: boolean;
 }
 
 export interface ApprovalQuantityInput {
@@ -369,6 +381,9 @@ export interface ConsolidatedItemAllocation {
    *  omits it, and the row then behaves exactly as it always did. */
   is_excluded?: boolean;
   excluded_by_name?: string | null;
+  /** SCM_0153: excluded so far at the rungs below (whole or part), and why. */
+  excluded_quantity?: number;
+  exclusion_reason?: string | null;
 }
 
 export interface ConsolidatedItem {
@@ -476,7 +491,13 @@ export interface ConsolidationApprovalInput {
   /** The filtered set on screen — this is what gets approved. */
   indent_ids: number[];
   /** Only the quantities the split produced; an untouched line keeps its ceiling. */
-  lines: Array<{ indent_id: number; line_id: number; approved_quantity: number }>;
+  lines: Array<{
+    indent_id: number; line_id: number; approved_quantity: number;
+    excluded?: boolean;
+    /** SCM_0153: part of the line excluded (the amount the screen worked out). */
+    excluded_qty?: number;
+    exclusion_reason?: string;
+  }>;
   comments?: string;
 }
 
@@ -731,4 +752,19 @@ export interface CycleLedger {
   };
   items: CycleLedgerItem[];
   indents: CycleLedgerIndent[];
+}
+
+
+/** The raising office's own shelf, per indent line (2026-11-20, MoM point 3). */
+export interface IndentOfficeStockLine {
+  line_id: number;
+  item_id: number;
+  balance?: number;
+  last_given?: { quantity: number; date?: string | null; ref_no?: string | null; ref_type?: string | null } | null;
+}
+export interface IndentOfficeStock {
+  point_id: number | null;
+  point_name: string | null;
+  has_point: boolean;
+  lines: IndentOfficeStockLine[];
 }
