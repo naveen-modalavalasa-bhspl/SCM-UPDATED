@@ -258,6 +258,18 @@ PHASE_DECISION = "DECISION"
 PHASE_ENDORSE = "ENDORSE"
 PHASE_LOGISTICS = "LOGISTICS"
 
+# SCM_0199: where a return IS, in words, while somebody still has to act on it. The
+# status alone said "Pending approval" for all four steps, and the decision desk is
+# usually the Inventory Manager — so a return the Inventory Manager and the SCM Head
+# had both approved read "Pending approval · with … (Inventory Manager)" and looked
+# stuck at the first rung, when it had moved on to the desk deciding where it goes.
+PHASE_LABELS = {
+    PHASE_FIELD: "Awaiting approval",
+    PHASE_DECISION: "Approved — awaiting decision on where it goes",
+    PHASE_ENDORSE: "Decision made — awaiting sign-off",
+    PHASE_LOGISTICS: "Awaiting logistics approval",
+}
+
 # Payload keys the decision writes. Named once so `_decision_of` and `decide` cannot
 # disagree about the spelling.
 DECISION_KEY = "disposition"
@@ -1155,6 +1167,8 @@ async def _out(db: AsyncSession, doc: StockTransferOrder, user=None,
         "project_name": doc.project_name,
         "status": doc.status,
         "phase": phase,
+        # Only while a step is owed: past that the status says it all (SCM_0199).
+        "stage_label": PHASE_LABELS.get(phase) if awaiting_signature else None,
         "kind": _kind(doc),
         "kind_label": KIND_LABELS.get(_kind(doc), _kind(doc)),
         "intent": _intent(doc),
@@ -4166,7 +4180,7 @@ async def decision_options(db: AsyncSession, return_id: int, user=None) -> dict:
     _item_ids = [line.item_id for line in lines]
     _vendor_q = select(Vendor).join(VendorItem, VendorItem.vendor_id == Vendor.id).where(
         VendorItem.item_id.in_(_item_ids), Vendor.is_active.is_(True)
-    ).order_by(VendorItem.is_preferred.desc(), Vendor.name).limit(200) if _item_ids else select(Vendor).where(Vendor.is_active.is_(True)).order_by(Vendor.name).limit(200)
+    ).order_by(VendorItem.is_preferred.desc(), Vendor.name).limit(5000) if _item_ids else select(Vendor).where(Vendor.is_active.is_(True)).order_by(Vendor.name).limit(5000)
     _rows = (await db.execute(_vendor_q)).scalars().all()
     # No fallback to all 200 - that made every return show Amara Raja as the only
     # (first alphabetically) vendor. If the item has no vendor link, return empty

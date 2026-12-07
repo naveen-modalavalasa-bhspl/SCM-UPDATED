@@ -8,6 +8,7 @@ import { Image as ImageIcon, Plus, Search } from "lucide-react";
 
 import {
   Button, Can, Field, Input, ResponsiveList, Select, useToast, type Column,
+  usePageSize,
 } from "@/shared/components";
 import { useAuth } from "@/shared/auth/AuthContext";
 import { ladderCaption, usePackOptions } from "@/shared/packing";
@@ -276,7 +277,8 @@ export function ItemMasterTab() {
   const qc = useQueryClient();
   const [search, setSearch] = useState("");
   const [page, setPage] = useState(1);
-  useEffect(() => setPage(1), [search]);
+  const [pageSize, setPageSize] = usePageSize("masters.items", MASTER_PAGE_SIZE);
+  useEffect(() => setPage(1), [search, pageSize]);
   const [editing, setEditing] = useState<MasterItem | null | undefined>(undefined);
   const [form, setForm] = useState<Form>(empty);
   const [tab, setTab] = useState<ItemSection>("Basic");
@@ -295,8 +297,8 @@ export function ItemMasterTab() {
     setForm((current) => ({ ...current, [key]: value }));
 
   const items = useQuery({
-    queryKey: ["masters", "items", search, page],
-    queryFn: () => mastersApi.items.list({ search, page, size: MASTER_PAGE_SIZE }),
+    queryKey: ["masters", "items", search, page, pageSize],
+    queryFn: () => mastersApi.items.list({ search, page, size: pageSize }),
   });
   const categories = useQuery({
     queryKey: ["masters", "categories", "all"],
@@ -555,7 +557,7 @@ export function ItemMasterTab() {
         const idx = productGroups.indexOf(row);
         return (
           <span className="tabular-nums text-muted font-medium text-xs">
-            {(page - 1) * MASTER_PAGE_SIZE + (idx >= 0 ? idx : 0) + 1}
+            {(page - 1) * pageSize + (idx >= 0 ? idx : 0) + 1}
           </span>
         );
       },
@@ -591,7 +593,6 @@ export function ItemMasterTab() {
       render: (row) => row.representative.is_active ? "Active" : "Inactive" },
   ];
 
-
   return (
     <div>
       <div className="mb-4 flex gap-3">
@@ -613,7 +614,8 @@ export function ItemMasterTab() {
                queryKey="items" label="Items" />
       <ResponsiveList data={productGroups} loading={items.isLoading}
         page={page} onPageChange={setPage}
-        totalPages={Math.ceil((items.data?.total ?? 0) / MASTER_PAGE_SIZE)}
+        totalPages={Math.ceil((items.data?.total ?? 0) / pageSize)}
+        pageSize={pageSize} onPageSizeChange={setPageSize}
         keyOf={(row) => row.key} columns={columns}
         onRowClick={canManage ? (group) => openEdit(group.representative) : undefined}
         empty="No items found." renderCard={(group) => (

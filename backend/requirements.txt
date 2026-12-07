@@ -15,7 +15,7 @@ python-jose[cryptography]>=3.3.0
 # (app/platform/auth/bavya_sso.py). Uses the cryptography that python-jose brings.
 PyJWT==2.10.1
 passlib[bcrypt]>=1.7.4
-bcrypt>=4.2.1
+bcrypt>=4.2.1,<5  # passlib 1.7.4 cannot drive bcrypt 5 (raises on its 72-byte self-test)
 python-multipart>=0.0.20
 httpx>=0.28.1
 tenacity>=9.0.0
