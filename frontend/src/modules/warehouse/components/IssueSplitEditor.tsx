@@ -1,6 +1,9 @@
 import { useState } from "react";
+import { useQuery } from "@tanstack/react-query";
+import { getIssueSourceGaps } from "../api";
 import { baseOf, packable, type PackHierarchy } from "@/shared/packing";
 import { IssuePickPacking } from "./IssuePickPacking";
+import { IssuePickTrays } from "./IssuePickTrays";
 import { ItemStockCard } from "./ItemStockCard";
 import {
   AlertTriangle, Barcode, Check, MessageSquare, PackageX, Plus, ScanLine, Trash2, Undo2,
@@ -19,7 +22,7 @@ import type { BatchChoice, IssueGroup, IssueSplit } from "../issueSplits";
 import { sourcesFor } from "../issueSplits";
 import { heldMix } from "../packPick";
 import type {
-  IssueItemWrite, IssueStockSource, TrackingType, TrackingTypeMeta, UnitSupply,
+  IssueItemWrite, IssueStockSource, IssueTray, TrackingType, TrackingTypeMeta, UnitSupply,
 } from "../types";
 import { CombinationPicker, CombinationTag, inStockOptions, type CombinationValue } from "@/shared/combination";
 
@@ -151,6 +154,10 @@ interface Props {
   /** A pick has just been given its batch AND location (or batch, where the point
    *  keeps none) — the form fills asset / consumable codes for it there and then. */
   onSourcePicked?: (index: number, line: IssueItemWrite) => void;
+  /** A pick's quantity has changed with its source already decided — the form tops
+   *  its codes up to the new quantity (QA-5 BUG_009: a second batch given its location
+   *  first and its quantity after was never filled). */
+  onQuantityChanged?: (index: number, line: IssueItemWrite) => void;
   meta: (code?: TrackingType | null) => TrackingTypeMeta | null;
   /** Flat indices that carry a problem, so the row can show it where it happened. */
   problemAt: Map<number, { level: "error" | "warn"; message: string }>;
@@ -172,12 +179,16 @@ interface Props {
   renderRate?: (split: IssueSplit) => React.ReactNode;
   /** Each item's pack hierarchies, so a pick can be issued in packs (2026-10-08). */
   packOptionsByItem?: Record<number, PackHierarchy[]>;
+  /** An approved issue: save one pick's trays on their own (MoM point 14). */
+  onSaveTrays?: (lineId: number, trays: IssueTray[]) => Promise<unknown>;
 }
 
 export function IssueSplitEditor({
   groups, lines, onChange, sourcesByItem, warehouseId, indentId, binManaged,
-  locked, unitsLocked, codesLocked, unitsHidden = false, onPickUnits, onSourcePicked, meta, problemAt, unitSupply,
+  locked, unitsLocked, codesLocked, unitsHidden = false, onPickUnits, onSourcePicked, onQuantityChanged,
+  meta, problemAt, unitSupply,
   sourcesReady, onAddItem, renderItemPicker, onRemoveGroup, renderRate, packOptionsByItem,
+  onSaveTrays,
 }: Props) {
   const patch = (index: number, change: Partial<IssueItemWrite>,
                  event?: { batchPicked?: boolean; locationPicked?: boolean }) => {
@@ -189,6 +200,9 @@ export function IssueSplitEditor({
     const picked = event?.locationPicked ? !!line.bin_id
       : event?.batchPicked ? !!line.batch_id && !binManaged : false;
     if (picked && onSourcePicked) onSourcePicked(index, line);
+    // The quantity moved on a pick whose source is already decided: the codes follow it.
+    else if ("issued_qty" in change && onQuantityChanged
+             && (binManaged ? !!line.bin_id : true)) onQuantityChanged(index, line);
   };
 
   /** A direct issue picks which brand / variant / model it gives, off what the point
@@ -233,6 +247,7 @@ export function IssueSplitEditor({
     const fresh: IssueItemWrite = {
       ...template,
       id: undefined,
+      trays: null,
       batch_id: null,
       batch_no: null,
       bin_id: null,
@@ -360,6 +375,7 @@ export function IssueSplitEditor({
           renderItemPicker={renderItemPicker}
           renderRate={renderRate}
           packOptions={packable(packOptionsByItem?.[group.itemId])}
+          onSaveTrays={onSaveTrays}
           hasSources={sourcesFor(sourcesByItem, group.itemId, group.combo).length > 0}
         />
       ))}
@@ -413,6 +429,8 @@ interface ItemProps {
   renderRate?: (split: IssueSplit) => React.ReactNode;
   packOptions: PackHierarchy[];
   hasSources: boolean;
+  /** An approved issue: save one pick's trays on their own (MoM point 14). */
+  onSaveTrays?: (lineId: number, trays: IssueTray[]) => Promise<unknown>;
   /** Every source of the item, whatever its combination — the in-stock dropdown. */
   allSources: IssueStockSource[];
   onSetCombination: (combo: CombinationValue) => void;
@@ -422,6 +440,7 @@ function ItemRow(props: ItemProps) {
   const {
     group, sources, locked, unitMeta, sourcesReady, onAddPick, onRestore, onSetAsk,
     onRemoveGroup, renderItemPicker, hasSources, allSources, onSetCombination,
+    warehouseId, indentId,
   } = props;
   // The brand / variant / model: an indent's is carried and fixed (it is what was
   // reserved); a direct issue picks one off what this point holds.
@@ -648,20 +667,13 @@ function ItemRow(props: ItemProps) {
         {/* ---- every batch and storage location it is picked from ---------- */}
         <div className="min-w-0">
           {barren && (
-            <div className="mb-2 flex items-start gap-2 rounded-lg border border-warn/40 bg-warn-bg/40 px-2.5 py-2 text-[11px] leading-5 text-ink">
-              <PackageX className="mt-0.5 h-4 w-4 shrink-0 text-warn" />
-              <div className="min-w-0 flex-1">
-                <span className="font-semibold">
-                  This point holds none of this item.
-                </span>{" "}
-                Not in another batch, not in another bay — there is no stock of{" "}
-                <span className="font-mono">{group.itemCode ?? "it"}</span> here at
-                all, so there is nothing to pick a batch or a location from.
-                {group.splits[0]?.line.indent_item_id
-                  ? " The indent line stays short until stock arrives."
-                  : " Choose an item the shelf actually has, or remove this row."}
-              </div>
-            </div>
+            <SourceGapNote
+              warehouseId={warehouseId}
+              indentId={indentId}
+              itemId={group.itemId}
+              itemCode={group.itemCode}
+              fromIndent={Boolean(group.splits[0]?.line.indent_item_id)}
+            />
           )}
           {/* The FEFO plan: only the batches this ask needs, earliest expiry first, and
             * how much from each. An earlier step must be used up before a later one —
@@ -848,7 +860,7 @@ function PickRow(props: PickProps) {
   const {
     group, split, position, sources, batches, fefoHint, binManaged, locked,
     unitsLocked, codesLocked, unitsHidden, unitMeta, unitSupply, onPatch, onPickUnits, onRemove, problem,
-    renderRate, packOptions,
+    renderRate, packOptions, onSaveTrays,
   } = props;
 
   const line = split.line;
@@ -1324,6 +1336,22 @@ function PickRow(props: PickProps) {
         />
       )}
 
+      {/* Trays (MoM point 14): after the quantity and the lot, which tray each part
+        * of this pick goes into and which codes are in it. */}
+      {!!line.item_id && (
+        <IssuePickTrays
+          trays={line.trays}
+          issued={num(line.issued_qty)}
+          codes={line.serial_numbers ?? []}
+          uom={(line as { uom_code?: string | null }).uom_code ?? packOptions[0]?.base_uom}
+          codeWord={(unitMeta?.label ?? "code").toLowerCase()}
+          itemLabel={[line.item_code, line.item_name].filter(Boolean).join(" · ")}
+          mode={!locked ? "draft" : onSaveTrays && line.id && !pickLocked ? "direct" : "view"}
+          onChange={(trays) => onPatch(split.index, { trays })}
+          onSave={(trays) => onSaveTrays!(line.id!, trays)}
+        />
+      )}
+
       {problem && (
         <p className={`mt-1 text-[11px] ${
           problem.level === "error" ? "text-bad" : "text-warn"
@@ -1331,6 +1359,55 @@ function PickRow(props: PickProps) {
           {problem.message}
         </p>
       )}
+    </div>
+  );
+}
+
+
+/**
+ * SCM_0188: WHY there is nothing to pick. "This point holds none of this item" was the
+ * only sentence, and on an approved indent it was usually not true — the stock was
+ * expired, held by other documents, on another floor, or reserved for this indent at a
+ * different point. The reason is asked of the server (one call, only when the shelf
+ * came back empty) and said as served; the old sentence is what shows until it answers.
+ */
+function SourceGapNote({ warehouseId, indentId, itemId, itemCode, fromIndent }: {
+  warehouseId: number;
+  indentId?: number | null;
+  itemId?: number | null;
+  itemCode?: string | null;
+  fromIndent: boolean;
+}) {
+  const gap = useQuery({
+    queryKey: ["issue-source-gap", warehouseId, indentId ?? 0, itemId ?? 0],
+    queryFn: () => getIssueSourceGaps(warehouseId, [itemId as number], indentId),
+    enabled: Boolean(warehouseId && itemId),
+    staleTime: 30_000,
+    retry: false,
+  });
+  const answer = gap.data?.find((row) => row.item_id === itemId);
+  const noneHere = !answer || answer.reason === "NONE_HERE";
+  return (
+    <div role="status"
+         className={`mb-2 flex items-start gap-2 rounded-lg border px-2.5 py-2 text-[11px] leading-5 text-ink ${
+           noneHere ? "border-warn/40 bg-warn-bg/40" : "border-bad/30 bg-bad-bg/40"}`}>
+      <PackageX className={`mt-0.5 h-4 w-4 shrink-0 ${noneHere ? "text-warn" : "text-bad"}`} />
+      <div className="min-w-0 flex-1">
+        {answer ? (
+          <>
+            <span className="font-semibold">{answer.headline}</span>{" "}
+            {answer.detail}
+          </>
+        ) : (
+          <>
+            <span className="font-semibold">Nothing to pick here for {itemCode ?? "this item"}.</span>{" "}
+            {gap.isLoading ? "Checking why…" : "There is no batch or location to draw it from at this point."}
+          </>
+        )}
+        {noneHere && (fromIndent
+          ? " The indent line stays short until stock arrives."
+          : " Choose an item the shelf actually has, or remove this row.")}
+      </div>
     </div>
   );
 }
