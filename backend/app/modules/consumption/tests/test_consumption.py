@@ -43,8 +43,10 @@ async def _shelf(db, make_user, monkeypatch, *, held=True, serial=False):
                          ref_id=1, ref_no="GRN-C-1", user=user, warehouse_id=wh.id)
     await db.commit()
 
+    held_id = wh.id                      # read once: a rollback expires `wh`
+
     async def _held(_db, _user):
-        return {wh.id} if held else set()
+        return {held_id} if held else set()
     monkeypatch.setattr(service, "held_points", _held)
     return user, wh, item
 
