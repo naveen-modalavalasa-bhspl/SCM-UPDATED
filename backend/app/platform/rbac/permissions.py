@@ -239,6 +239,15 @@ ACCOUNTS_VIEW = "accounts.view"
 ACCOUNTS_PAY = "accounts.pay"
 ACCOUNTS_APPROVE = "accounts.approve"
 
+# --- Consumption (end users record what they used or wasted from the stock they hold) ---
+# Fail-closed like every new code: Admin only until a job profile ticks them on.
+CONSUMPTION_VIEW = "consumption.view"
+CONSUMPTION_CREATE = "consumption.create"
+# Taking a wrong entry back. Its own code: it puts stock back on a shelf.
+CONSUMPTION_REVERSE = "consumption.reverse"
+# Seeing every entry, not only the ones from your own point. For a supervisor.
+CONSUMPTION_VIEW_ALL = "consumption.view_all"
+
 # --- Reports (cross-module read-only ledgers) ---
 REPORT_VIEW = "report.view"
 REPORT_EXPORT = "report.export"
@@ -549,6 +558,14 @@ ALL_PERMISSIONS: list[Perm] = [
          "Record a vendor payment against a PO milestone"),
     Perm(ACCOUNTS_APPROVE, "accounts", "payment", "approve",
          "Approve or reject a recorded vendor payment"),
+    Perm(CONSUMPTION_VIEW, "consumption", "entry", "view",
+         "View consumption entries from your own point"),
+    Perm(CONSUMPTION_CREATE, "consumption", "entry", "create",
+         "Record consumption or wastage against the stock you hold"),
+    Perm(CONSUMPTION_REVERSE, "consumption", "entry", "reverse",
+         "Reverse a consumption entry and put its stock back"),
+    Perm(CONSUMPTION_VIEW_ALL, "consumption", "entry", "view_all",
+         "See every consumption entry, not only those from your own point"),
     Perm(ADMIN_ROLES_MANAGE, "admin", "roles", "manage", "Manage roles & permissions"),
     Perm(ADMIN_WORKFLOW_MANAGE, "admin", "workflow", "manage", "Manage approval workflows"),
     Perm(ADMIN_USERS_MANAGE, "admin", "users", "manage", "Manage users & HCM sync"),
@@ -845,6 +862,10 @@ PAGE_VIEW_CODES: list[tuple[str, str, str]] = [
     # Accounts (2026-10-06): what is due and paid against PO payment milestones.
     ("grp_accounts", "accounts", "Accounts"),
     ("acc_payments", "accounts", "Accounts · Vendor Payments"),
+    # Consumption (2026-12-07).
+    ("grp_consumption", "consumption", "Consumption"),
+    ("con_record", "consumption", "Consumption · Record"),
+    ("con_entries", "consumption", "Consumption · My Entries"),
     ("masters", "masters", "Masters"),
     # The same masters, on the module that owns them (2026-09-18). `/masters` keeps
     # its own code above and stays whole — these are a second door, catalogued here
