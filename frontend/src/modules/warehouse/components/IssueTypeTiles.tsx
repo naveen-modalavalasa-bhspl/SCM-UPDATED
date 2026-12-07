@@ -17,14 +17,22 @@ import { Select } from "@/shared/components";
 export type IssueMode = "INDENT" | "STR" | "STO" | "DIRECT";
 
 const MODES: { mode: IssueMode; title: string; caption: string; icon: LucideIcon; tone: string }[] = [
-  { mode: "STR", title: "Stock Transfer Request", caption: "Serve an approved STR",
-    icon: ArrowLeftRight, tone: "text-info bg-info-bg" },
-  { mode: "STO", title: "Stock Transfer Order", caption: "Execute a direct STO",
-    icon: Truck, tone: "text-brand bg-brand/10" },
-  { mode: "INDENT", title: "Indent", caption: "Project or department indent",
-    icon: ClipboardList, tone: "text-ok bg-ok-bg" },
-  { mode: "DIRECT", title: "Direct issue", caption: "Ad-hoc, nothing behind it",
-    icon: PackageOpen, tone: "text-warn bg-warn-bg" },
+  {
+    mode: "STR", title: "Stock Transfer Request", caption: "Serve an approved STR",
+    icon: ArrowLeftRight, tone: "text-info bg-info-bg"
+  },
+  {
+    mode: "STO", title: "Stock Transfer Order", caption: "Execute a direct STO",
+    icon: Truck, tone: "text-brand bg-brand/10"
+  },
+  {
+    mode: "INDENT", title: "Indent", caption: "Project or department indent",
+    icon: ClipboardList, tone: "text-ok bg-ok-bg"
+  },
+  {
+    mode: "DIRECT", title: "Direct issue", caption: "Ad-hoc, nothing behind it",
+    icon: PackageOpen, tone: "text-warn bg-warn-bg"
+  },
 ];
 
 export const ISSUE_MODE_LABEL: Record<IssueMode, string> = {
@@ -34,8 +42,7 @@ export const ISSUE_MODE_LABEL: Record<IssueMode, string> = {
   DIRECT: "Direct issue",
 };
 
-/** The issue type as a plain dropdown (2026-12-07; was four tiles). Each option
- *  carries its caption so the choice still says what it changes on the form. */
+/** The issue type as a plain dropdown (2026-12-07; was four tiles). */
 export function IssueTypeSelect({ value, onChange, disabled }: {
   value: IssueMode;
   onChange: (mode: IssueMode) => void;
@@ -49,9 +56,11 @@ export function IssueTypeSelect({ value, onChange, disabled }: {
         value={value}
         isDisabled={disabled}
         searchable={false}
-        options={MODES.map(({ mode, title, caption }) => ({
-          value: mode, label: `${title} — ${caption}`,
-        }))}
+          options={
+            MODES.map(({ mode, title }) => ({
+              value: mode, label: title,
+            }))
+          }
         onChange={(next) => { if (!disabled && next) onChange(next as IssueMode); }}
       />
     </div>
