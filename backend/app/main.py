@@ -294,6 +294,7 @@ def _include_routers() -> None:
         "app.modules.returns.router",
         # Accounts reads procurement, warehouse and logistics, so it closes the chain.
         "app.modules.accounts.router",
+        "app.modules.consumption.router",
         # The API console. Reads every module's tables and is read by none, so it
         # registers late, beside reports.
         "app.modules.integrations.router",

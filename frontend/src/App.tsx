@@ -180,6 +180,9 @@ const StockTransferView = lazy(() => import("@/modules/inventory/components/Stoc
 const StockValuationView = lazy(() => import("@/modules/inventory/components/StockValuationView").then((m) => ({ default: m.StockValuationView })));
 const StockEditsPage = lazy(() => import("@/modules/inventory/pages/StockEditsPage").then((m) => ({ default: m.StockEditsPage })));
 const VendorPaymentsPage = lazy(() => import("@/modules/accounts/pages/VendorPaymentsPage").then((m) => ({ default: m.VendorPaymentsPage })));
+const RecordConsumptionPage = lazy(() => import("@/modules/consumption").then((m) => ({ default: m.RecordConsumptionPage })));
+const ConsumptionListPage = lazy(() => import("@/modules/consumption").then((m) => ({ default: m.ConsumptionListPage })));
+const ConsumptionDetailPage = lazy(() => import("@/modules/consumption").then((m) => ({ default: m.ConsumptionDetailPage })));
 const StockingPointsPage = lazy(() => import("@/modules/inventory/pages/StockingPointsPage").then((m) => ({ default: m.StockingPointsPage })));
 const SupplierAccountsPage = lazy(() => import("@/modules/procurement/pages/SupplierAccountsPage").then((m) => ({ default: m.SupplierAccountsPage })));
 const SupplierLayout = lazy(() => import("@/modules/supplier/SupplierLayout").then((m) => ({ default: m.SupplierLayout })));
@@ -638,6 +641,9 @@ function AppRoutes() {
         <Route path="inventory/stock-edits" element={<StockEditsPage />} />
         <Route path="accounts" element={<Navigate to="/accounts/payments" replace />} />
         <Route path="accounts/payments" element={<VendorPaymentsPage />} />
+        <Route path="consumption" element={<ConsumptionListPage />} />
+        <Route path="consumption/new" element={<RecordConsumptionPage />} />
+        <Route path="consumption/:id" element={<ConsumptionDetailPage />} />
         <Route path="inventory/valuation" element={<StockValuationView />} />
         {/* The Fulfilment Desk: the Fulfilment Queue and Allocation Approvals as one
             screen (2026-08-21). `/inventory/fulfilment` — one L, the British spelling

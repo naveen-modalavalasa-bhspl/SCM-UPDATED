@@ -120,6 +120,14 @@ PAGES: list[PageDef] = [
             icon="map-pin", sort_order=8),
     # Accounts (2026-10-06) — a module of its own: what each PO owes its vendor by
     # payment milestone, and the payments recorded against them.
+    # Consumption (2026-12-07) — what an end user used or wasted from the stock they
+    # hold. After Accounts (65) so it never becomes anybody's front door.
+    PageDef("grp_consumption", "/consumption", "Consumption", module="consumption",
+            icon="clipboard-check", sort_order=66),
+    PageDef("con_record", "/consumption/new", "Record", parent="grp_consumption",
+            module="consumption", icon="clipboard-list", sort_order=1),
+    PageDef("con_entries", "/consumption", "My Entries", parent="grp_consumption",
+            module="consumption", icon="list", sort_order=2),
     PageDef("grp_accounts", "/accounts", "Accounts", module="accounts",
             icon="indian-rupee", sort_order=65),
     PageDef("acc_payments", "/accounts/payments", "Vendor Payments",
