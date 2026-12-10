@@ -458,33 +458,52 @@ class Feeder:
     # ---- inward
     async def run_grn(self, hub: str, lines: list[tuple[int, str | None, dt.date | None, Decimal]],
                       cold_items: set[int]) -> None:
-        tag = f"[{TAG}:{hub}:GRN]"
-        found = await self.db.one(
+        """One GRN for what the sheets list; a later run raises another (GRN:2, :3, ...)
+        for whatever the earlier ones did not receive - an item added to the master
+        after the first run, say - so a hub can be topped up without touching what
+        is already booked in."""
+        tag = f"[{TAG}:{hub}:GRN"
+        docs = await self.db.all(
             "SELECT id FROM inb_receipts WHERE remarks LIKE :t AND status <> 'CANCELLED' "
-            "ORDER BY id DESC", t=f"%{tag}%")
-        if found is None:
-            items = []
-            for item_id, batch, expiry, qty in lines:
-                # A GRN may not carry one item + batch twice, so a quantity split to keep
-                # each put-away under CHUNK coded units takes a batch suffix per piece.
-                # An item with no batch cannot be split that way and goes in whole.
-                left, piece = qty, 0
-                while left > 0:
-                    piece += 1
-                    part = min(left, Decimal(CHUNK)) if batch else left
-                    items.append({"item_id": item_id, "received_qty": str(part),
-                                  "accepted_qty": str(part),
-                                  "batch_no": batch if piece == 1 or not batch else f"{batch}-{piece}",
-                                  "expiry_date": expiry.isoformat() if expiry else None})
-                    left -= part
-            rec = await self.api("POST", "/api/warehouse/receipts", json={
-                "receipt_type": "DIRECT", "grn_date": self.day,
-                "warehouse_id": self.ctx["source_id"], "project_id": self.ctx["project_id"],
-                "organization_id": self.ctx["organization_id"],
-                "remarks": f"Hub dispatch back-load {tag}", "items": items})
-            found = {"id": rec["id"]}
-            self.log(f"GRN {rec['grn_no']} created, {len(items)} line(s)")
-        rid = found["id"]
+            "ORDER BY id", t=f"%{tag}%")
+        for d in docs:
+            await self._drive_grn(d["id"], cold_items)
+        received: dict[int, Decimal] = defaultdict(Decimal)
+        if docs:
+            for row in await self.db.all(
+                    "SELECT item_id, SUM(received_qty) q FROM inb_receipt_items "
+                    "WHERE receipt_id IN :ids GROUP BY item_id", ids=[d["id"] for d in docs]):
+                received[row["item_id"]] = Decimal(row["q"])
+        items = []
+        for item_id, batch, expiry, qty in lines:
+            take = min(qty, max(Decimal(0), qty - received[item_id]))
+            received[item_id] -= qty - take        # what an earlier line of this item used up
+            if take <= 0:
+                continue
+            # A GRN may not carry one item + batch twice, so a quantity split to keep
+            # each put-away under CHUNK coded units takes a batch suffix per piece.
+            # An item with no batch cannot be split that way and goes in whole.
+            left, piece = take, 0
+            while left > 0:
+                piece += 1
+                part = min(left, Decimal(CHUNK)) if batch else left
+                items.append({"item_id": item_id, "received_qty": str(part),
+                              "accepted_qty": str(part),
+                              "batch_no": batch if piece == 1 or not batch else f"{batch}-{piece}",
+                              "expiry_date": expiry.isoformat() if expiry else None})
+                left -= part
+        if not items:
+            return
+        label = f"{tag}]" if not docs else f"{tag}:{len(docs) + 1}]"
+        rec = await self.api("POST", "/api/warehouse/receipts", json={
+            "receipt_type": "DIRECT", "grn_date": self.day,
+            "warehouse_id": self.ctx["source_id"], "project_id": self.ctx["project_id"],
+            "organization_id": self.ctx["organization_id"],
+            "remarks": f"Hub dispatch back-load {label}", "items": items})
+        self.log(f"GRN {rec['grn_no']} created, {len(items)} line(s)")
+        await self._drive_grn(rec["id"], cold_items)
+
+    async def _drive_grn(self, rid: int, cold_items: set[int]) -> None:
         for _ in range(6):
             rec = await self.api("GET", f"/api/warehouse/receipts/{rid}")
             status = rec["status"]
