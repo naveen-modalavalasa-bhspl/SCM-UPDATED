@@ -683,10 +683,12 @@ class Feeder:
         head = ["BACKFILL - NO PHOTO TAKEN",
                 f"Loaded from the hub dispatch sheets by {TAG} on {dt.date.today()}",
                 f"{iss['issue_no']} -> {iss.get('destination_warehouse_name') or ''}"]
-        await attach("RECEIPT_PHOTO", f"BACKFILL-NO-PHOTO-{slug(iss['issue_no'])}.png", head)
+        # The file name is written to the audit log's 50-character entity_no, so it is
+        # kept short; the image itself carries the issue and item.
+        await attach("RECEIPT_PHOTO", f"BACKFILL-NO-PHOTO-{iss['id']}.png", head)
         for l in iss["items"]:
             await attach(f"RECEIPT_PHOTO::I-{l['id']}-0",
-                         f"BACKFILL-NO-PHOTO-{slug(l.get('item_code') or str(l['item_id']))}.png",
+                         f"BACKFILL-NO-PHOTO-{slug(l.get('item_code') or str(l['item_id']))[:20]}.png",
                          head[:2] + [f"{l.get('item_name')}  x {l['issued_qty']}"])
         await self.api("POST", f"{base}/acknowledge", json={
             "lines": [{"indent_item_id": l["id"], "received_quantity": float(l["issued_qty"])}
