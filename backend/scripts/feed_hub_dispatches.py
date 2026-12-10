@@ -577,7 +577,9 @@ class Feeder:
     async def drive_issue(self, issue_id: int, vehicle: str | None) -> None:
         for _ in range(12):
             iss = await self.api("GET", f"/api/warehouse/issues/{issue_id}")
-            st, qc = iss["status"], iss.get("qc_status")
+            # The issue detail the API serves does not carry the outward QC status.
+            row = await self.db.one("SELECT qc_status FROM out_issues WHERE id=:i", i=issue_id)
+            st, qc = iss["status"], (row or {}).get("qc_status")
             if st in DONE_ISSUE:
                 self.log(f"{iss['issue_no']} {st}")
                 return
