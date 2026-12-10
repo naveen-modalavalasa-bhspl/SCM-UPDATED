@@ -207,8 +207,22 @@ def read_reagent_workbook(path: Path, notes: list[str]) -> list[Line]:
             (j for j, c in enumerate(header) if "QTY" in c), None)
         bcol = next((j for j, c in enumerate(header) if "BATCH" in c), None)
         ecol = next((j for j, c in enumerate(header) if c in ("EXP", "EXPIRY")), None)
+        # Every sheet's QTY is "packs for ONE vehicle" x the vehicle count its title
+        # carries ("BUDAMBO-14", "KAKINADA=12"). Where QTY is blank, work it out the same
+        # way rather than drop the reagents.
+        pcol = next((j for j, c in enumerate(header) if "ONE VEHICLE" in c), None)
+        count = None
+        for r in rows[:h]:
+            for c in r:
+                hit = re.search(r"[=-]\s*(\d+)\s*$", str(c or "").strip())
+                if hit:
+                    count = int(hit.group(1))
+        derived = 0
         for r_no, row, name in _data_rows(rows, h, name_col):
             q = num(row[qcol]) if qcol is not None and qcol < len(row) else None
+            if not q and pcol is not None and count and pcol < len(row) and num(row[pcol]):
+                q = num(row[pcol]) * count
+                derived += 1
             batch = row[bcol] if bcol is not None and bcol < len(row) else None
             if isinstance(batch, float) and batch.is_integer():
                 batch = int(batch)
@@ -220,6 +234,9 @@ def read_reagent_workbook(path: Path, notes: list[str]) -> list[Line]:
             if not q or q <= 0:
                 line.problems.append("no quantity in the reagent sheet")
             out.append(line)
+        if derived:
+            notes.append(f"{path.name} / {ws.title}: QTY blank on {derived} line(s); used "
+                         f"packs per vehicle x {count} (from the sheet title)")
     return out
 
 
