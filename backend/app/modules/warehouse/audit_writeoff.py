@@ -33,6 +33,7 @@ from sqlalchemy import func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.exceptions import NotFoundError, PermissionError_, ValidationError
+from app.shared.lookup import cap as cap_lookup
 from app.modules.inventory.models import Stock
 from app.modules.inventory.service import warehouse_ids_for_user
 from app.modules.warehouse import box_codes
@@ -453,7 +454,7 @@ async def audit_items(db: AsyncSession, warehouse_id: int, user, *,
         like = f"%{search.strip()}%"
         stmt = stmt.where(or_(Item.code.ilike(like), Item.name.ilike(like)))
     # Every item the point holds — a picker cut at 200 hides the rest (QA-5).
-    rows = (await db.execute(stmt.order_by(Item.name).limit(5000))).all()
+    rows = cap_lookup((await db.execute(stmt.order_by(Item.name).limit(5001))).all(), 5000)
     return [{
         "item_id": r.id, "item_code": r.code, "item_name": r.name, "uom_code": r.uom_code,
         "system_qty": float(r.qty or 0), "reserved_qty": float(r.reserved or 0),

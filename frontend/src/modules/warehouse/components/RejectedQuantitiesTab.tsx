@@ -1,3 +1,4 @@
+import { listEveryPage } from "@/shared/api/listEvery";
 import { useMemo } from "react";
 import { useNavigate } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
@@ -38,17 +39,16 @@ export function RejectedQuantitiesTab({
 }) {
   const nav = useNavigate();
 
-  /** One wide page — the rejection register is short by nature (only inspections
-   *  that rejected something), and the supervisor reads it end-to-end. The 500 cap
-   *  is the server's own MAX_PAGE_SIZE. */
+  /** Every inspection, paged through 500 at a time — the supervisor reads the
+   *  register end-to-end. It asked for `page_size`, a name the server does not read,
+   *  so it was getting the default 20 inspections and every rejection past them was
+   *  missing from the register (2026-12-10). */
   const { data, isLoading } = useQuery({
     queryKey: [`wh-inspections-${type}-${stockTransfer ?? "all"}-rejected`],
     queryFn: () => type === "OUTGOING"
-      ? listOutboundInspections(
-          stockTransfer === undefined
-            ? { page: 1, page_size: 500 } as any
-            : { page: 1, page_size: 500, stock_transfer: stockTransfer } as any) as any
-      : listInspections({ page: 1, page_size: 500, inspection_type: type } as any),
+      ? listEveryPage(listOutboundInspections as any,
+          (stockTransfer === undefined ? {} : { stock_transfer: stockTransfer }) as any) as any
+      : listEveryPage(listInspections as any, { inspection_type: type } as any),
   });
 
   const rejectedRows = useMemo(() => {

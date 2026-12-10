@@ -1,4 +1,4 @@
-import { mastersApi } from "../api";
+import { listEvery, mastersApi } from "../api";
 import { MasterCrud } from "../components/MasterCrud";
 import type { FormField, Option } from "../components/MasterCrud";
 import type { MasterBrandModel, MasterBrandVariant } from "../types";
@@ -25,8 +25,6 @@ const CHILD_CODE: Pick<FormField, "maxLength" | "pattern" | "patternMessage"> = 
   patternMessage: "Use letters, numbers and internal hyphens only, e.g. ACT or GUIDE-ME",
 };
 
-const LIST_SIZE = 500;
-
 /** Every brand-family query, so a save on one screen refreshes the others' lists,
  *  dropdowns and the counts on the switch. */
 function useRefreshFamily() {
@@ -44,21 +42,21 @@ function useRefreshFamily() {
 function useBrands() {
   return useQuery({
     queryKey: ["masters", "brand-family", "brands"],
-    queryFn: () => mastersApi.brands.list({ size: LIST_SIZE }).then((r) => r.items),
+    queryFn: () => listEvery(mastersApi.brands.list),
   });
 }
 
 function useVariants() {
   return useQuery({
     queryKey: ["masters", "brand-family", "variants"],
-    queryFn: () => mastersApi.brandVariants.list({ size: LIST_SIZE }).then((r) => r.items),
+    queryFn: () => listEvery(mastersApi.brandVariants.list),
   });
 }
 
 function useModels() {
   return useQuery({
     queryKey: ["masters", "brand-family", "models"],
-    queryFn: () => mastersApi.brandModels.list({ size: LIST_SIZE }).then((r) => r.items),
+    queryFn: () => listEvery(mastersApi.brandModels.list),
   });
 }
 
@@ -237,8 +235,7 @@ function VariantsTab({ onOpenModels }: { onOpenModels: (v: MasterBrandVariant) =
             <div className="text-xs text-muted">{modelCount.get(r.id) ?? 0} models</div>
           </div>
         )}
-        fetchList={(search) => api.list({ search, size: LIST_SIZE, ...(brandId ? { brand_id: brandId } : {}) })
-          .then((p) => p.items)}
+        fetchList={(search) => listEvery(api.list, { search, ...(brandId ? { brand_id: brandId } : {}) })}
         fields={[
           { key: "brand_id", label: "Brand", type: "select", required: true, options: brandOpts,
             placeholder: "Choose the brand first", hint: "The variant code only has to be unique within this brand." },
@@ -313,7 +310,7 @@ function ModelsTab() {
             <Lineage parts={[r.brand_name, r.variant_name, r.name]} />
           </div>
         )}
-        fetchList={(search) => api.list({ search, size: LIST_SIZE, ...filter }).then((p) => p.items)}
+        fetchList={(search) => listEvery(api.list, { search, ...filter })}
         fields={(values) => {
           const opts = variantsOf(values.brand_id);
           return [

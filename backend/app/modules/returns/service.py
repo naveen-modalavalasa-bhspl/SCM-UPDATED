@@ -45,6 +45,7 @@ from sqlalchemy import and_, func, or_, select, true
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.exceptions import ConflictError, NotFoundError, ValidationError
+from app.shared.lookup import cap as cap_lookup
 from app.core.pagination import PageParams, paginate
 from app.platform.rbac import permissions as perms
 from app.platform.rbac.service import get_user_permissions
@@ -4180,8 +4181,8 @@ async def decision_options(db: AsyncSession, return_id: int, user=None) -> dict:
     _item_ids = [line.item_id for line in lines]
     _vendor_q = select(Vendor).join(VendorItem, VendorItem.vendor_id == Vendor.id).where(
         VendorItem.item_id.in_(_item_ids), Vendor.is_active.is_(True)
-    ).order_by(VendorItem.is_preferred.desc(), Vendor.name).limit(5000) if _item_ids else select(Vendor).where(Vendor.is_active.is_(True)).order_by(Vendor.name).limit(5000)
-    _rows = (await db.execute(_vendor_q)).scalars().all()
+    ).order_by(VendorItem.is_preferred.desc(), Vendor.name).limit(5001) if _item_ids else select(Vendor).where(Vendor.is_active.is_(True)).order_by(Vendor.name).limit(5001)
+    _rows = cap_lookup((await db.execute(_vendor_q)).scalars().all(), 5000)
     # No fallback to all 200 - that made every return show Amara Raja as the only
     # (first alphabetically) vendor. If the item has no vendor link, return empty
     # so the desk must search for the correct vendor rather than picking the wrong one.

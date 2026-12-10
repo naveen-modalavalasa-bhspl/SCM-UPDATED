@@ -26,10 +26,10 @@ describe("indents api", () => {
       [
         "acknowledge", "activity", "approve", "bookmark", "create",
         "delete", "deleteReceiptAttachment",
-        // The indent picker, narrowed to what the requester's role and region may
-        // ask for. Its own call rather than the shared item master, which the
-        // warehouse and procurement also read — see indentApi.eligibleItems.
-        "eligibleItems",
+        // What the requester's role and region may NOT ask for, applied over the
+        // shared item catalog (`useEligibleItems`). `eligibleItems` is the old
+        // narrowed copy, kept for one release.
+        "deniedItems", "eligibleItems",
         "fulfilment", "get", "journey", "list",
         "myAcknowledgements", "notifications", "offices", "receiptAttachments", "regions",
         "reject", "resubmitCorrection", "returnForCorrection", "shipmentsForIndent", "stats",

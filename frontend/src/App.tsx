@@ -1,5 +1,6 @@
 import { Suspense, lazy } from "react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { linkItemCatalogToMasters } from "@/shared/catalog/itemCatalog";
 import { BrowserRouter, Navigate, Route, Routes, useLocation, useNavigate, useHref } from "react-router-dom";
 import { HeroUIProvider } from "@heroui/react";
 import { AuthProvider, useAuth } from "@/shared/auth/AuthContext";
@@ -205,6 +206,9 @@ const WebhookDetailPage = lazy(() => import("@/modules/integrations").then((m) =
 const queryClient = new QueryClient({
   defaultOptions: { queries: { retry: 1, refetchOnWindowFocus: false } },
 });
+// A write to the item master (any door) refreshes the shared item catalog every
+// module's item dropdown reads (`shared/catalog/itemCatalog.ts`).
+linkItemCatalogToMasters(queryClient);
 
 /* /logistics/transport/... -> /logistics/shipments/..., carrying whatever followed.
  * A plain <Navigate> cannot: the tail is a splat and the deep links that matter all

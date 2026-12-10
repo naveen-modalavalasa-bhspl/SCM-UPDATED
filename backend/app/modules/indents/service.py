@@ -57,6 +57,7 @@ from app.modules.indents.enums import (
     IndentType, InstanceStatus, MRStatus, MaterialDirection, Priority, RuleActionType,
 )
 from app.modules.inventory.enums import LocationTier
+from app.shared.lookup import cap as cap_lookup
 from app.shared.enums import WarehouseType
 from app.modules.indents import eligibility
 from app.modules.indents.models import Consolidation, Indent, IndentItem, StrSourceChange
@@ -235,12 +236,13 @@ async def vehicle_options(db: AsyncSession, search: str | None = None) -> list[d
     try:
         rows = (await db.execute(text(sql), {
             "search": search, "like": f"%{search or ''}%",
-            "limit": VEHICLE_LOOKUP_LIMIT,
+            "limit": VEHICLE_LOOKUP_LIMIT + 1,
         })).all()
     except Exception:  # noqa: BLE001 — another team's table; it may not exist yet
         logger.warning("trn_vehicles is not available; the vehicle picker will be empty")
         return []
-    return [{"id": row[0], "code": row[1], "name": row[1]} for row in rows]
+    return [{"id": row[0], "code": row[1], "name": row[1]}
+            for row in cap_lookup(rows, VEHICLE_LOOKUP_LIMIT)]
 
 
 async def _resolve_vehicle(db: AsyncSession, vehicle_id: int | None) -> tuple:
@@ -8871,7 +8873,8 @@ async def eligible_items(db: AsyncSession, user, *, search: str | None = None,
     if search and search.strip():
         term = f"%{search.strip()}%"
         stmt = stmt.where(or_(Item.code.ilike(term), Item.name.ilike(term)))
-    rows = (await db.execute(stmt.order_by(Item.name).limit(limit))).scalars().all()
+    rows = cap_lookup(
+        (await db.execute(stmt.order_by(Item.name).limit(limit + 1))).scalars().all(), limit)
     return [{
         "id": row.id,
         "code": row.code,
@@ -8879,6 +8882,11 @@ async def eligible_items(db: AsyncSession, user, *, search: str | None = None,
         "uom_code": row.uom_code,
         "category_name": row.category_name,
     } for row in rows]
+
+
+async def denied_item_ids(db: AsyncSession, user) -> dict:
+    """See `eligibility.denied_item_ids`."""
+    return await eligibility.denied_item_ids(db, user)
 
 
 async def eligible_bom_items(db: AsyncSession, user, bom_id: int) -> list[dict]:

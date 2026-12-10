@@ -1,9 +1,10 @@
-import { useEffect, useState, useMemo } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import type { ButtonHTMLAttributes, InputHTMLAttributes, MouseEvent, ReactNode } from "react";
 import { useNavigate } from "react-router-dom";
 import { guardNumberKeys } from "../quantity";
 import { ArrowDownRight, ArrowLeft, ArrowUpRight, Search } from "lucide-react";
-import { moreMatchesLabel, optionWindow } from "./optionWindow";
+import { OPTION_DRAW_LIMIT, optionWindow } from "./optionWindow";
+import { OptionSkeleton } from "./Combobox";
 import {
   Autocomplete,
   AutocompleteItem,
@@ -272,6 +273,9 @@ interface SelectProps {
   errorMessage?: string;
   /** Force the searchable box on or off. Omitted, the option count decides. */
   searchable?: boolean;
+  /** The options are still loading: a spinner in the box and skeleton rows in the
+   *  list, never an empty list that reads as "nothing to choose". */
+  isLoading?: boolean;
 }
 
 /** Single-select, shared by every module.
@@ -296,6 +300,7 @@ export function Select({
   isInvalid,
   errorMessage,
   searchable,
+  isLoading = false,
 }: SelectProps) {
   const selected = value === "" || value === undefined || value === null
     ? null : String(value);
@@ -308,6 +313,7 @@ export function Select({
     isDisabled,
     isInvalid,
     errorMessage,
+    isLoading,
   };
 
   // ── non-searchable branch (small option lists) ───────────────────────────
@@ -316,8 +322,9 @@ export function Select({
       <div data-select-root className="contents">
         <HSelect
           {...common}
-          placeholder={placeholder ?? "Select an option"}
+          placeholder={isLoading && !options.length ? "Loading…" : placeholder ?? "Select an option"}
           items={options}
+          listboxProps={{ emptyContent: isLoading ? <OptionSkeleton rows={4} /> : "Nothing to choose from" }}
           // Only a key the collection actually holds. An edit form sets its value
           // before the options query lands, and HeroUI warns on every such render —
           // the field fills itself in the moment the list arrives either way, so this
@@ -354,6 +361,7 @@ export function Select({
     placeholder={placeholder}
     className={className}
     onChange={onChange}
+    isLoading={isLoading}
   />;
 }
 
@@ -366,6 +374,7 @@ function SearchableSelect({
   placeholder,
   className,
   onChange,
+  isLoading,
 }: {
   common: Record<string, unknown>;
   options: SelectOption[];
@@ -373,6 +382,7 @@ function SearchableSelect({
   placeholder?: string;
   className?: string;
   onChange: (v: string) => void;
+  isLoading: boolean;
 }) {
   const [inputValue, setInputValue] = useState("");
 
@@ -399,28 +409,57 @@ function SearchableSelect({
   }, [options, inputValue, typing]);
 
   // Every option is searchable; only the first matches are DRAWN, so a master of a
-  // thousand rows opens as fast as one of ten. The chosen one always stays in view.
+  // thousand rows opens as fast as one of ten — and scrolling near the end of the
+  // drawn rows draws the next batch (lazy, 2026-12-10). The chosen one always stays
+  // in view.
+  const [drawLimit, setDrawLimit] = useState(OPTION_DRAW_LIMIT);
+  const [open, setOpen] = useState(false);
+  const scrollRef = useRef<HTMLElement | null>(null);
+  useEffect(() => { setDrawLimit(OPTION_DRAW_LIMIT); }, [inputValue]);
   const drawn = useMemo(
-    () => optionWindow(filteredItems, (o) => selected !== null && String(o.value) === selected),
-    [filteredItems, selected],
+    () => optionWindow(filteredItems, (o) => selected !== null && String(o.value) === selected, drawLimit),
+    [filteredItems, selected, drawLimit],
   );
+  const hasMore = drawn.hidden > 0;
+  useEffect(() => {
+    if (!open || !hasMore) return undefined;
+    let el: HTMLElement | null = null;
+    const onScroll = () => {
+      if (el && el.scrollTop + el.clientHeight >= el.scrollHeight - 120) {
+        setDrawLimit((limit) => limit + OPTION_DRAW_LIMIT);
+      }
+    };
+    // The listbox mounts a frame after the popover opens.
+    const frame = requestAnimationFrame(() => {
+      el = scrollRef.current;
+      el?.addEventListener("scroll", onScroll, { passive: true });
+    });
+    return () => {
+      cancelAnimationFrame(frame);
+      el?.removeEventListener("scroll", onScroll);
+    };
+  }, [open, hasMore]);
 
   return (
     <div data-select-root className="contents">
       <Autocomplete
         {...(common as any)}
-        placeholder={placeholder ?? "Type to search…"}
+        placeholder={isLoading && !options.length ? "Loading…" : placeholder ?? "Type to search…"}
         items={drawn.shown}
         selectedKey={encodeKey(selected)}
+        scrollRef={scrollRef}
+        onOpenChange={setOpen}
         listboxProps={{
-          emptyContent: "No matches",
+          emptyContent: isLoading ? <OptionSkeleton rows={4} /> : "No matches",
           bottomContent: drawn.hidden > 0 ? (
             <div
               className="sticky bottom-0 flex items-center gap-2 border-t border-line bg-content1/95 px-3 py-2 text-xs text-muted backdrop-blur"
               aria-live="polite"
             >
               <Search className="h-3.5 w-3.5 shrink-0 text-brand" aria-hidden />
-              <span>{moreMatchesLabel(drawn.hidden, drawn.matched)}</span>
+              <span>
+                Showing {drawn.shown.length.toLocaleString()} of {drawn.matched.toLocaleString()} — scroll or keep typing
+              </span>
             </div>
           ) : undefined,
         }}

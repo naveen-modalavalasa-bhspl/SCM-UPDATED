@@ -1190,14 +1190,36 @@ hierarchies of the vendor's own mapped items only, scoped on the token.
 
 ### QA-5 production bugs: every row, codes follow the quantity, stale saves (2026-11-26)
 
-- **A dropdown never stops at page 1.** `shared/api/fetchAll.ts` (`fetchAllPages`,
-  `getAllPages`, `asPage`) pages through 500 at a time (the server's `MAX_PAGE_SIZE`,
-  unchanged) up to 25,000 rows, and warns past that. Masters have `listAll`. Do NOT
-  "fix" a short list by raising `size:` — that is the defect (BUG_0013/14/16/17).
-  Only the first 100 matches are DRAWN (`optionWindow`, in `Select` and
-  `ItemCombobox`), with "Showing 100 of N — keep typing"; the chosen one stays in view.
-  Server pickers: `MASTER_LOOKUP_LIMIT` 5,000 / `DOCUMENT_LOOKUP_LIMIT` 1,000
-  (warehouse), carriers 2,000, vehicles 5,000, report filters 2,000.
+- **A dropdown never stops at page 1.** `shared/api/listEvery.ts` (`listEvery`,
+  `listEveryPage`, `getEvery`) pages through 500 at a time (the server's
+  `MAX_PAGE_SIZE`, unchanged). Do NOT "fix" a short list by raising `size:` — that is
+  the defect (BUG_0013/14/16/17); `shared/api/noCappedLists.test.ts` fails the build on
+  a new `size: <3+ digits>` or `page_size:` (the backend reads `size`; `page_size`
+  silently returned 20). A screen that deliberately shows a slice says so with
+  `ListCapNotice` ("Showing N of TOTAL").
+- **Items come from ONE cached catalog (2026-12-10).** `GET /api/items/catalog`
+  (`shared/masters/catalog.py`): every active item, slim (id, code, name, uom,
+  category, brand, tax, description), unpaged, ETag + 304. On screen
+  `shared/catalog/itemCatalog.ts` (`useItemCatalog`, `useItemOptions`, `catalogOption`):
+  prefetched once per login in idle time, kept 30 min, invalidated when the item master
+  is saved (`linkItemCatalogToMasters` follows any `["masters","items"]` invalidation),
+  cleared on login AND logout. It is MASTER DATA ONLY — never stock, never what a
+  user may draw. Restrictions are applied over it: the indent form subtracts
+  `GET /api/indents/eligible-items/denied` (`useEligibleItems`), and the save still
+  checks (`assert_items_allowed`). Point-scoped pickers (warehouse `ItemPicker`, return
+  lines) stay on their live, filtered endpoints.
+- **One picker: `Combobox`** (`shared/components/Combobox.tsx`; `ItemCombobox` is a thin
+  wrapper). Draws 60 rows then more on scroll (lazy), skeleton rows while loading,
+  word-by-word search with highlight, code chip + hint line, disabled rows with a
+  reason ("Already on line 2"), error with Retry, full keyboard. `Select`'s searchable
+  mode draws lazily on scroll too and takes `isLoading` (skeleton).
+- **A capped server lookup SAYS it was capped.** `shared/lookup.py`: query
+  `limit + 1`, `cap()` the rows, and `LookupTruncationMiddleware` adds
+  `X-Result-Truncated` / `X-Result-Limit` (exposed by CORS); the body is unchanged.
+  `shared/api/lookup.ts` `getLookup` reads them and the picker says "More than N —
+  type to search the rest". Limits: `MASTER_LOOKUP_LIMIT` 5,000 /
+  `DOCUMENT_LOOKUP_LIMIT` 1,000 (warehouse), carriers 2,000, vehicles 5,000, report
+  filters 2,000.
 - **Rows per page** (BUG_0011): `usePageSize(screen)` + `ResponsiveList`
   `pageSize`/`onPageSizeChange` (20/50/100/200/500, remembered per screen in the browser).
 - **Codes follow the quantity** (BUG_003/009): an asset / consumable pick tops up its

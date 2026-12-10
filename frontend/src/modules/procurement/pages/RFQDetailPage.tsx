@@ -1,3 +1,4 @@
+import { listEveryPage } from "@/shared/api/listEvery";
 import { departmentOf } from "../orgScope";
 import { useEffect, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
@@ -241,7 +242,9 @@ export function RFQDetailPage() {
   // strip shows nothing a login could not already read.
   const { data: quoteRows } = useQuery({
     queryKey: ["rfq-quotes-strip", id],
-    queryFn: () => rfqApi.quotations({ rfq_id: rfqId, page: 1, size: 100 }),
+    // Every reply, not the first 100 (2026-12-10).
+    queryFn: () => listEveryPage(rfqApi.quotations as any, { rfq_id: rfqId } as any)
+      .then((page) => page as Awaited<ReturnType<typeof rfqApi.quotations>>),
     enabled: published,
   });
   const responseCards = (quoteRows?.items ?? [])

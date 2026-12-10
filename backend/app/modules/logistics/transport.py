@@ -27,6 +27,7 @@ from sqlalchemy import (
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.exceptions import NotFoundError, ValidationError
+from app.shared.lookup import cap as cap_lookup
 from app.core.pagination import PageParams, paginate
 from app.modules.indents.models import Indent
 from app.modules.indents import service as indent_service
@@ -1058,10 +1059,10 @@ async def carrier_options(db: AsyncSession, search: str | None = None) -> list[d
                    Vendor.is_blacklisted.is_(False),
                    func.upper(Vendor.vendor_type).in_(CARRIER_VENDOR_TYPES))
             .order_by(Vendor.name)
-            .limit(LOOKUP_LIMIT))
+            .limit(LOOKUP_LIMIT + 1))
     if search:
         stmt = stmt.where(Vendor.name.ilike(f"%{search.strip()}%"))
-    rows = (await db.execute(stmt)).scalars().all()
+    rows = cap_lookup((await db.execute(stmt)).scalars().all(), LOOKUP_LIMIT)
     return [{"id": v.id, "code": v.code, "name": v.name} for v in rows]
 
 

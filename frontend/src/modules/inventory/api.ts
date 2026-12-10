@@ -324,6 +324,8 @@ export const lookupUnit = (code: string) =>
     .then((r) => (r.data?.found ? r.data : null))
     .catch(() => null);
 
+/** Every item, full rows. Dropdowns read the shared slim catalog instead
+ *  (`@/shared/catalog/itemCatalog`); this stays for callers that need every column. */
 export const getCatalogItems = () => getEvery<CatalogItemOption>("/api/items");
 
 export const getVendors = () => getEvery<VendorOption>("/api/vendors");

@@ -67,4 +67,11 @@ export {
   type InnerCheck, type PackageCheck, type PackageToCheck,
 } from "./PackageCheckModal";
 export { optionWindow, moreMatchesLabel, OPTION_DRAW_LIMIT } from "./optionWindow";
+// The one searchable long-list dropdown (items, warehouses, vendors…): skeleton rows,
+// lazy drawing, keyboard, highlighted matches, counts. Feed items from
+// `@/shared/catalog/itemCatalog`.
+export {
+  Combobox, Highlight, OptionSkeleton, filterComboOptions, type ComboOption,
+} from "./Combobox";
+export { ListCapNotice } from "./ListCapNotice";
 export { usePageSize, PAGE_SIZE_OPTIONS } from "../hooks/usePageSize";

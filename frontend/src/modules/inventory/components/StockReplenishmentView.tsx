@@ -1,3 +1,4 @@
+import { useItemCatalog } from "@/shared/catalog/itemCatalog";
 import { useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { useNavigate } from "react-router-dom";
@@ -9,7 +10,7 @@ import {
 } from "@/shared/components";
 import { FilterBar, FilterSelect } from "./FilterBar";
 import {
-  deleteReplenishmentRule, getCatalogItems, getReplenishments, getWarehouses,
+  deleteReplenishmentRule, getReplenishments, getWarehouses,
   listReplenishmentRules, saveReplenishmentRule,
 } from "../api";
 import type { ReplenishmentRule } from "../types";
@@ -89,7 +90,8 @@ function RulesPanel({ warehouses }: { warehouses: { id: number; name: string }[]
     queryKey: ["replenishment-rules"],
     queryFn: () => listReplenishmentRules(),
   });
-  const { data: items = [] } = useQuery({ queryKey: ["catalog-items"], queryFn: getCatalogItems });
+  // The shared item catalog (2026-12-10).
+  const { data: items = [], isLoading: itemsLoading } = useItemCatalog();
 
   const [ruleToDelete, setRuleToDelete] = useState<ReplenishmentRule | null>(null);
   const invalidates = [["replenishment-rules"], ["replenishment"]];
@@ -198,6 +200,7 @@ function RulesPanel({ warehouses }: { warehouses: { id: number; name: string }[]
                 onChange={(v) => set({ item_id: Number(v) })}
                 placeholder="Pick an item"
                 options={items.map((i) => ({ value: String(i.id), label: `${i.code} — ${i.name}` }))}
+                isLoading={itemsLoading}
               />
             </Field>
             <Field label="Minimum" hint="Alert below this">

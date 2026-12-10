@@ -11,6 +11,7 @@ from fastapi.middleware.gzip import GZipMiddleware
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from app.core.config import settings
+from app.shared.lookup import EXPOSED_HEADERS as LOOKUP_EXPOSED_HEADERS, LookupTruncationMiddleware
 from sqlalchemy.exc import DataError, IntegrityError, OperationalError
 
 from app.core.exceptions import (
@@ -170,6 +171,10 @@ async def request_identity(request, call_next):
 # not worth the saving.
 app.add_middleware(GZipMiddleware, minimum_size=500)
 
+# A capped dropdown lookup says it was cut (X-Result-Truncated / X-Result-Limit) instead
+# of silently dropping row 1,001. See app/shared/lookup.py.
+app.add_middleware(LookupTruncationMiddleware)
+
 app.add_middleware(
     CORSMiddleware,
     allow_origins=settings.cors_origins_list,
@@ -179,7 +184,7 @@ app.add_middleware(
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
-    expose_headers=["X-Request-ID"],
+    expose_headers=["X-Request-ID", *LOOKUP_EXPOSED_HEADERS],
 )
 
 app.add_exception_handler(AppException, app_exception_handler)

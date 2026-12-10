@@ -3,6 +3,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { api } from "@/shared/api/client";
 import type { Me } from "@/shared/types";
 import { SCOPED_GRANTS } from "./scopedGrants";
+import { useItemCatalogPrefetch } from "@/shared/catalog/itemCatalog";
 
 interface AuthState {
   me: Me | null;
@@ -37,10 +38,16 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     else setLoading(false);
   }, []);
 
+  // The shared item catalog is warmed in the browser's idle time once somebody is
+  // signed in, so the first item dropdown of the session opens on a full list.
+  useItemCatalogPrefetch(queryClient, me !== null);
+
   async function login(username: string, password: string) {
     const form = new URLSearchParams({ username, password });
     const { data } = await api.post<{ access_token: string }>("/api/auth/login", form);
     localStorage.setItem("token", data.access_token);
+    // Nothing cached under a previous sign-in in this tab may answer for this one.
+    queryClient.clear();
     setLoading(true);
     await loadMe();
   }
@@ -62,6 +69,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   function logout() {
     localStorage.removeItem("token");
+    // Every cached list — the item catalog, restrictions, masters — belonged to the
+    // user leaving. The next person to sign in on this browser must not be served it.
+    queryClient.clear();
     setMe(null);
   }
 

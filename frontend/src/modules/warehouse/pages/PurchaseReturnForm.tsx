@@ -1,3 +1,4 @@
+import { ListCapNotice } from "@/shared/components/ListCapNotice";
 import { useEffect, useMemo, useState } from "react";
 import { useLocation, useNavigate, useParams } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -810,8 +811,13 @@ export default function PurchaseReturnForm() {
               }
               ariaLabel="Source transaction"
               isDisabled={locked || sourceOptions.length === 0}
+              isLoading={sourcesLoading}
             />
           </Field>
+          {!sourcesLoading && (
+            <ListCapNotice shown={allSourceRows.length} total={sourcePage?.total}
+                           noun="purchases" hint="type a document number to narrow" />
+          )}
           {/* Said out loud, in both directions. An empty picker used to be
               indistinguishable from a picker that had not been asked a question yet, and
               a FAILED request looked exactly the same as "there is nothing here" —

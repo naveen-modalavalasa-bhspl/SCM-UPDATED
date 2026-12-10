@@ -296,6 +296,15 @@ async def eligible_items(search: str | None = None, limit: int = 500,
                                         limit=min(max(limit, 1), 1000))
 
 
+@indent_router.get("/eligible-items/denied")
+async def denied_items(db: AsyncSession = Depends(get_db),
+                       user=Depends(require_permission_or(
+        perms.INDENT_CREATE, perms.STOCK_TRANSFER_REQUEST, service.anywhere_in_reach))):
+    """The item ids this requester may NOT raise — applied on screen over the shared
+    item catalog (`/api/items/catalog`). Same gate as `/eligible-items`."""
+    return await service.denied_item_ids(db, user)
+
+
 @indent_router.get("/eligible-bom-items")
 async def eligible_bom_items(bom_id: int, db: AsyncSession = Depends(get_db),
                              user=Depends(require_permission(perms.INDENT_CREATE))):

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type KeyboardEvent, type WheelEvent } from "react";
+import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type WheelEvent } from "react";
 import { useLocation, useNavigate, useSearchParams } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ArrowRightLeft, LibraryBig, Plus, Trash2 } from "lucide-react";
@@ -17,6 +17,8 @@ import {
   useIndentAccountCacheIsolation, useIndentAccountScope,
 } from "../api";
 import { ItemCombobox } from "../components/ItemCombobox";
+import { useEligibleItems } from "../components/useEligibleItems";
+import { catalogOption } from "@/shared/catalog/itemCatalog";
 import { ChooseBomModal } from "../components/ChooseBomModal";
 import {
   INDENT_STATUS, INDENT_TYPE, INDENT_TYPE_OPTIONS, STR_HOME, indentBase,
@@ -212,13 +214,12 @@ export function IndentFormPage() {
     toast.dismiss("warning", REQUIRED_DATE_PAST_NOTICE);
   }, [requiredDateError, toast]);
 
-  // The narrowed picker, not the whole item master: an item tagged to another role or
-  // region is not offered here. Until an administrator tags something this returns
-  // exactly what the master returned, so nothing changes on deploy.
-  const { data: items = [], error: itemCatalogError } = useQuery({
-    queryKey: indentKeys.items(accountScope, "form-eligible"),
-    queryFn: () => indentApi.eligibleItems(),
-  });
+  // The shared item catalog less what this requester may not raise: an item tagged
+  // to another role or region is not offered here. Every allowed item, uncapped — the
+  // old narrowed list stopped at 500 (2026-12-10).
+  const {
+    items, error: itemCatalogError, isLoading: itemsLoading, refetch: refetchItems,
+  } = useEligibleItems();
 
   const { data: offices = [] } = useQuery({
     queryKey: indentKeys.offices(accountScope),
@@ -461,7 +462,7 @@ export function IndentFormPage() {
   );
   const hasMissingQtyError = missingQtyRows.size > 0;
 
-  const itemOptions = items.map((it) => ({ value: it.id, label: `${it.code} — ${it.name}` }));
+  const itemOptions = useMemo(() => items.map(catalogOption), [items]);
   /** The office this indent delivers to, for display only.
    *
    *  An existing indent shows what it was raised against; a new one shows the office
@@ -612,13 +613,18 @@ export function IndentFormPage() {
                   : "Quantity";
                 // An item already on the indent stays pickable: another line of it is
                 // another brand / variant / model (2026-10-23).
-                const rowItemOptions = itemOptions.map((option) => ({
-                  ...option,
-                  isDisabled: option.value !== line.item_id
-                    && !comboOptions.data?.[String(option.value)]?.length
-                    && lines.some((other, otherIndex) =>
-                      otherIndex !== i && other.item_id === option.value),
-                }));
+                const rowItemOptions = itemOptions.map((option) => {
+                  const takenOn = option.value === line.item_id
+                    || comboOptions.data?.[String(option.value)]?.length
+                    ? -1
+                    : lines.findIndex((other, otherIndex) =>
+                      otherIndex !== i && other.item_id === option.value);
+                  return takenOn < 0 ? option : {
+                    ...option,
+                    isDisabled: true,
+                    disabledReason: `Already on line ${takenOn + 1}`,
+                  };
+                });
                 const rowCombos = line.item_id === ""
                   ? undefined : comboOptions.data?.[String(line.item_id)];
                 return (
@@ -631,6 +637,9 @@ export function IndentFormPage() {
                           onChange={(value) => setLineItem(i, value)}
                           onDisabledSelect={(itemId) => rejectDuplicateItem(i, itemId)}
                           options={rowItemOptions}
+                          isLoading={itemsLoading}
+                          loadError={itemCatalogError}
+                          onRetry={refetchItems}
                           isInvalid={duplicateItemId !== undefined}
                           errorId={duplicateErrorId}
                         />

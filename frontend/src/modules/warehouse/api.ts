@@ -1,4 +1,5 @@
 import { api } from "@/shared/api/client";
+import { getLookup } from "@/shared/api/lookup";
 import type { PackEntryIn } from "@/shared/packing";
 import type {
   BoxLabel,
@@ -1044,16 +1045,22 @@ export const runReport = (key: ReportKey, params: Record<string, unknown> = {}) 
  * wrong for an issue, where offering the whole master sends the storekeeper down two
  * more dropdowns before anything tells him the shelf is empty.
  */
-export const itemOptions = (
+/** Items for an issue/receipt line. Still a plain array to every caller; when the
+ *  server's ceiling cut the list it also carries `truncatedAt` (the ceiling), read off
+ *  the response headers by `getLookup`, so the picker can say "more than 1,000 —
+ *  type to narrow" instead of looking complete (2026-12-10). */
+export const itemOptions = async (
   search?: string,
   warehouse_id?: number | null,
   in_stock?: boolean,
   indent_id?: number | null,
   project_id?: number | null,
-) =>
-  get<ItemOption[]>(`${BASE}/options/items`, {
+): Promise<ItemOption[] & { truncatedAt?: number | null }> => {
+  const found = await getLookup<ItemOption>(`${BASE}/options/items`, {
     search, warehouse_id, in_stock, indent_id, project_id,
   });
+  return Object.assign(found.items, { truncatedAt: found.limit });
+};
 
 export const vendorOptions = (search?: string) => get<Option[]>(`${BASE}/options/vendors`, { search });
 

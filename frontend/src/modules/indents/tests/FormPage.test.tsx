@@ -15,6 +15,25 @@ const mockItems = vi.hoisted(() => [
   { id: 6, code: "IT-MISS", name: "Unknown unit", uom_code: null },
 ]);
 
+// The form reads the shared item catalog less this requester's denied items
+// (`useEligibleItems`). Nothing in these fixtures is denied — the deploy-day state —
+// so the hook answers the catalog, fetched through one counted call.
+const catalogFetch = vi.hoisted(() => vi.fn(() => Promise.resolve(mockItems)));
+vi.mock("../components/useEligibleItems", async () => {
+  const ReactQuery = await import("@tanstack/react-query");
+  return {
+    useEligibleItems: () => {
+      const query = ReactQuery.useQuery({
+        queryKey: ["catalog", "items"], queryFn: catalogFetch, staleTime: Infinity,
+      });
+      return {
+        items: query.data ?? [], isLoading: query.isLoading,
+        error: query.error ?? null, refetch: () => {},
+      };
+    },
+  };
+});
+
 vi.mock("@/shared/auth/AuthContext", () => ({
   useAuth: () => ({
     me: {
@@ -70,10 +89,6 @@ vi.mock("../api", async () => {
     },
     indentApi: {
       get: vi.fn(),
-      // The form reads the NARROWED picker, not the shared item master: an item
-      // tagged to another role or region is never offered. Same rows here, because
-      // nothing in these fixtures is tagged — which is also the deploy-day state.
-      eligibleItems: vi.fn(() => Promise.resolve(mockItems)),
       offices: vi.fn(() => Promise.resolve([
         { id: 701, name: "Main Office" },
         { id: 702, name: "Branch Office" },
@@ -185,7 +200,7 @@ function queryTextForItem(name: RegExp | string) {
 async function selectItemInRow(rowIndex: number, name: RegExp | string) {
   const items = await screen.findAllByRole("combobox", { name: "Item" });
   const item = items[rowIndex];
-  await waitFor(() => expect(indentApi.eligibleItems).toHaveBeenCalled());
+  await waitFor(() => expect(catalogFetch).toHaveBeenCalled());
   fireEvent.focus(item);
   fireEvent.change(item, { target: { value: queryTextForItem(name) } });
   fireEvent.click(await screen.findByRole("option", { name }));
@@ -339,7 +354,7 @@ describe("IndentFormPage", () => {
   it("loads the existing item list when the form opens", async () => {
     renderForm();
 
-    await waitFor(() => expect(indentApi.eligibleItems).toHaveBeenCalled());
+    await waitFor(() => expect(catalogFetch).toHaveBeenCalled());
     expect(screen.getByText("Indents")).toBeInTheDocument();
     expect(screen.queryByText("Attachments")).not.toBeInTheDocument();
     expect(screen.queryByText("Stock availability not checked")).not.toBeInTheDocument();
@@ -352,7 +367,7 @@ describe("IndentFormPage", () => {
   it("prefills the first line from a replenishment shortage", async () => {
     renderForm("/indents/new?item_id=1&quantity=12");
 
-    await waitFor(() => expect(indentApi.eligibleItems).toHaveBeenCalled());
+    await waitFor(() => expect(catalogFetch).toHaveBeenCalled());
     await waitFor(() =>
       expect(screen.getByRole("spinbutton", { name: "Quantity (ml)" })).toHaveValue(12));
   });
@@ -360,7 +375,7 @@ describe("IndentFormPage", () => {
   it("leaves the quantity empty when replenishment sends an unusable one", async () => {
     renderForm("/indents/new?item_id=1&quantity=0");
 
-    await waitFor(() => expect(indentApi.eligibleItems).toHaveBeenCalled());
+    await waitFor(() => expect(catalogFetch).toHaveBeenCalled());
     await waitFor(() =>
       expect(screen.getByRole("spinbutton", { name: "Quantity (ml)" })).toHaveValue(null));
   });
@@ -368,7 +383,7 @@ describe("IndentFormPage", () => {
   it("prefills nothing when the item in the query string is not an id", async () => {
     renderForm("/indents/new?item_id=not-an-item&quantity=12");
 
-    await waitFor(() => expect(indentApi.eligibleItems).toHaveBeenCalled());
+    await waitFor(() => expect(catalogFetch).toHaveBeenCalled());
     expect(screen.queryByRole("spinbutton", { name: "Quantity (ml)" })).not.toBeInTheDocument();
   });
 
@@ -450,15 +465,15 @@ describe("IndentFormPage", () => {
     renderForm();
 
     const item = await screen.findByRole("combobox", { name: "Item" });
-    await waitFor(() => expect(indentApi.eligibleItems).toHaveBeenCalled());
+    await waitFor(() => expect(catalogFetch).toHaveBeenCalled());
     fireEvent.focus(item);
     fireEvent.change(item, { target: { value: "Sy" } });
 
     expect(await screen.findByRole("option", { name: /Syrup/i })).toBeInTheDocument();
     expect(screen.queryByRole("option", { name: /Powder/i })).not.toBeInTheDocument();
     // Fetched ONCE and filtered in the browser — the point of the test. The source
-    // moved to the narrowed picker; the one-fetch contract did not change.
-    expect(indentApi.eligibleItems).toHaveBeenCalledTimes(1);
+    // moved to the shared item catalog; the one-fetch contract did not change.
+    expect(catalogFetch).toHaveBeenCalledTimes(1);
   });
 
   it.each([
@@ -524,7 +539,10 @@ describe("IndentFormPage", () => {
 
     expect(firstItem).toHaveValue("");
     expect(screen.getByRole("spinbutton", { name: "Quantity" })).toHaveValue(null);
-    expect(screen.queryByText("ml")).not.toBeInTheDocument();
+    // The line's unit is gone. The open dropdown still names each item's unit under
+    // it (the catalog hint), which is not the line's.
+    expect(screen.queryAllByText("ml").filter((el) => !el.closest('[role="listbox"]')))
+      .toHaveLength(0);
     expect(
       (screen.getAllByRole("combobox", { name: "Item" })[1] as HTMLInputElement).value,
     ).toContain("Powder");

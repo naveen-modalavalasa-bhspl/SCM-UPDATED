@@ -1,3 +1,4 @@
+import { ListCapNotice } from "@/shared/components/ListCapNotice";
 import { listEveryPage } from "@/shared/api/listEvery";
 import { useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
@@ -701,6 +702,10 @@ export default function StockSegregation() {
             </Card>
           )}
 
+          {!serials.isLoading && (
+            <ListCapNotice shown={serials.data?.items?.length ?? 0} total={serials.data?.total}
+                           noun="serial numbers" hint="pick a status or search to narrow" />
+          )}
           <div className="bg-content1 rounded-xl shadow-sm border border-line/50 overflow-hidden">
             <ResponsiveList
               data={serialRows}

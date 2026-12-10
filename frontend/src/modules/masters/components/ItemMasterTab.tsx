@@ -1,3 +1,5 @@
+import { invalidateItemCatalog, useItemOptions } from "@/shared/catalog/itemCatalog";
+import { Combobox } from "@/shared/components/Combobox";
 import { useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -487,6 +489,9 @@ export function ItemMasterTab() {
     },
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ["masters", "items"] });
+      // Every module's item dropdown reads the shared catalog: a new or renamed item
+      // is offered everywhere at once, not after the 30-minute refresh.
+      void invalidateItemCatalog(qc);
       qc.invalidateQueries({ queryKey: ["masters", "items", "next-code"] });
       qc.invalidateQueries({ queryKey: ["masters", "hsn-codes", "all"] });
       setDraftComponents([]);
@@ -496,7 +501,10 @@ export function ItemMasterTab() {
   });
   const deactivate = useMutation({
     mutationFn: (id: number) => mastersApi.items.deactivate(id),
-    onSuccess: () => qc.invalidateQueries({ queryKey: ["masters", "items"] }),
+    onSuccess: () => {
+      void invalidateItemCatalog(qc);
+      return qc.invalidateQueries({ queryKey: ["masters", "items"] });
+    },
   });
 
   const openNew = () => {
@@ -950,69 +958,40 @@ export function FeatureFields({ tags, values, onChange }: {
 }
 
 /** Debounced copy of a value: the search box types fast, the server should not. */
-function useDebounced<T>(value: T, ms = 300): T {
-  const [settled, setSettled] = useState(value);
-  useEffect(() => {
-    const timer = setTimeout(() => setSettled(value), ms);
-    return () => clearTimeout(timer);
-  }, [value, ms]);
-  return settled;
-}
-
-const ITEM_SEARCH_SIZE = 50;
+/** What a component picker hands back: enough to draw the line it adds. */
+type PickedItem = Pick<MasterItem, "id" | "code" | "name" | "uom_code">;
 
 /**
- * Pick one item by searching the server, never by loading the catalogue.
+ * Pick one item from the shared item catalog (2026-12-10).
  *
- * The item master grows without bound, so a dropdown fed by one page (`size: 300`)
- * silently stops offering items past the page. This asks for the best
- * `ITEM_SEARCH_SIZE` matches to what was typed (code or name) and says so when there
- * are more, so a short list is never mistaken for the whole catalogue.
+ * Was a search box over a second dropdown holding the best 50 server matches. The
+ * catalog is already in the browser — one copy per login, every active item — so this
+ * is one searchable box over all of them, drawn lazily, with the code, unit and
+ * category on every row.
  */
 function ItemSearchSelect({ value, onPick, excludeIds, label = "Component item" }: {
   value: string;
   /** The chosen item itself, or null when cleared: callers need its name and UOM. */
-  onPick: (item: MasterItem | null) => void;
+  onPick: (item: PickedItem | null) => void;
   excludeIds: Set<number>;
   label?: string;
 }) {
-  const [text, setText] = useState("");
-  const search = useDebounced(text.trim());
-  const [chosen, setChosen] = useState<MasterItem | null>(null);
-  const found = useQuery({
-    queryKey: ["masters", "items", "search", search],
-    queryFn: () => mastersApi.items.list({ search, size: ITEM_SEARCH_SIZE }),
-    placeholderData: (previous) => previous,
-  });
-  const rows = (found.data?.items ?? []).filter((row) => !excludeIds.has(row.id));
-  // The chosen item stays in the list even after the search moves on, or the Select
-  // would lose its value the moment the box is retyped.
-  const shown = chosen && !excludeIds.has(chosen.id) && !rows.some((r) => r.id === chosen.id)
-    ? [chosen, ...rows] : rows;
-  const total = found.data?.total ?? 0;
-  const more = total > (found.data?.items.length ?? 0);
-  useEffect(() => { if (!value) setChosen(null); }, [value]);
+  const { options, byId, isLoading, error, refetch } = useItemOptions({ excludeIds });
   return (
-    <div className="space-y-1">
-      <Input value={text} placeholder="Search by code or name"
-             aria-label={`Search ${label}`}
-             onChange={(e) => setText(e.target.value)} />
-      <Select value={value} ariaLabel={label} searchable={false}
-              placeholder={found.isFetching ? "Searching…" : "Pick from the matches"}
-              options={shown.map((row) => ({
-                value: row.id, label: `${row.code} — ${row.name}`,
-              }))}
-              onChange={(id) => {
-                const item = shown.find((row) => String(row.id) === id) ?? null;
-                setChosen(item);
-                onPick(item);
-              }} />
-      {more && (
-        <div className="text-xs text-muted">
-          Showing the first {ITEM_SEARCH_SIZE} of {total} matches. Type more to narrow.
-        </div>
-      )}
-    </div>
+    <Combobox<number>
+      value={value ? Number(value) : ""}
+      ariaLabel={label}
+      options={options}
+      isLoading={isLoading}
+      loadError={error}
+      onRetry={() => { void refetch(); }}
+      placeholder="Search by code or name"
+      clearable
+      onChange={(id) => {
+        const item = id === "" ? null : byId.get(id) ?? null;
+        onPick(item ? { id: item.id, code: item.code, name: item.name, uom_code: item.uom_code } : null);
+      }}
+    />
   );
 }
 
@@ -1026,7 +1005,7 @@ function DraftKitComponents({ itemId, values, onChange }: {
   const [componentId, setComponentId] = useState("");
   const [quantity, setQuantity] = useState("1");
   const [remarks, setRemarks] = useState("");
-  const [picked, setPicked] = useState<MasterItem | null>(null);
+  const [picked, setPicked] = useState<PickedItem | null>(null);
   const selectedIds = new Set(values.map((line) => line.component_item_id));
   const add = () => {
     const id = Number(componentId);

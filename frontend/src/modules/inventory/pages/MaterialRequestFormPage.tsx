@@ -1,13 +1,15 @@
 import { useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Plus, Trash2 } from "lucide-react";
 import { Button, Card, DocumentNumberCard, Field, Input, PageHeader, Select } from "@/shared/components";
 import {
   docNumberPayload, emptyDocNumberValue, type DocNumberValue,
 } from "@/shared/documentNumber";
 import { todayIst } from "@/shared/datetime";
-import { createMaterialRequest, getCatalogItems } from "../api";
+import { createMaterialRequest } from "../api";
+import { Combobox } from "@/shared/components/Combobox";
+import { useItemOptions } from "@/shared/catalog/itemCatalog";
 import { alerts } from "@/modules/alerts";
 import { TONE_MINT } from "@/shared/components/tones";
 
@@ -48,10 +50,11 @@ export function MaterialRequestFormPage() {
   const [scope, setScope] = useState<DocNumberValue>(emptyDocNumberValue);
   const [scopeTouched, setScopeTouched] = useState(false);
 
-  const { data: catalog = [] } = useQuery({
-    queryKey: ["catalog-items"],
-    queryFn: getCatalogItems,
-  });
+  // The shared item catalog: every active item, one copy per login (2026-12-10).
+  const {
+    items: catalog, options: itemOptions, isLoading: itemsLoading,
+    error: itemsError, refetch: refetchItems,
+  } = useItemOptions();
 
   const patch = (i: number, change: Partial<Line>) =>
     setLines(lines.map((l, j) => (j === i ? { ...l, ...change } : l)));
@@ -132,14 +135,14 @@ export function MaterialRequestFormPage() {
           {lines.map((line, i) => (
             <div key={i} className="flex items-end gap-2">
               <div className="flex-1">
-                <Select
+                <Combobox<number>
                   value={line.item_id}
-                  onChange={(v) => patch(i, { item_id: v === "" ? "" : Number(v) })}
-                  options={catalog.map((c) => ({
-                    value: c.id,
-                    label: `${c.code} — ${c.name}`,
-                  }))}
-                  placeholder="Select item"
+                  onChange={(v) => patch(i, { item_id: v })}
+                  options={itemOptions}
+                  isLoading={itemsLoading}
+                  loadError={itemsError}
+                  onRetry={() => { void refetchItems(); }}
+                  placeholder="Type item code or name…"
                   ariaLabel={`Item on line ${i + 1}`}
                 />
                 {line.item_id !== "" && duplicated.has(line.item_id) && (
@@ -153,8 +156,7 @@ export function MaterialRequestFormPage() {
                   type="number"
                   min={0}
                   value={line.quantity}
-                  data-uom={catalog.find((c) => c.id === line.item_id)?.uom_code
-                    ?? catalog.find((c) => c.id === line.item_id)?.uom ?? ""}
+                  data-uom={catalog.find((c) => c.id === line.item_id)?.uom_code ?? ""}
                   aria-label={`Quantity on line ${i + 1}`}
                   placeholder="Qty"
                   onChange={(e: React.ChangeEvent<HTMLInputElement>) =>

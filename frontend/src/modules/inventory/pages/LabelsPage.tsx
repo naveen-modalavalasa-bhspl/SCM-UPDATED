@@ -1,3 +1,4 @@
+import { ListCapNotice } from "@/shared/components/ListCapNotice";
 import { useMemo, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { useReactToPrint } from "react-to-print";
@@ -234,6 +235,12 @@ function ItemLabels({ tabs }: { tabs: React.ReactNode }) {
             )}
           </div>
 
+          {!isLoading && (
+            <div className="mb-3">
+              <ListCapNotice shown={rows.length} total={data?.total} noun="stock rows"
+                             hint="search or pick a warehouse to narrow" />
+            </div>
+          )}
           {isLoading ? (
             <LoadingRows rows={5} className="p-0" />
           ) : rows.length === 0 ? (

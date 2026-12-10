@@ -47,6 +47,7 @@ from sqlalchemy import func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.exceptions import ValidationError
+from app.shared.lookup import cap as cap_lookup
 from app.platform.hcm.models import HcmEmployee, HcmPosition, HcmPositionAssignment
 from app.platform.rbac.models import Page, Permission, Role, RolePermission
 from app.platform.rbac.permissions import PAGE_RESOURCE
@@ -1029,8 +1030,9 @@ async def preview_profile(db: AsyncSession, key: str) -> dict:
             HcmPositionAssignment.is_active.is_(True),
         )
         .order_by(HcmEmployee.full_name)
-        .limit(5000)
+        .limit(5001)
     )).all()
+    rows = cap_lookup(rows, 5000)
     return {"key": key, "items": [{
         "employee_id": r.id, "name": r.full_name, "emp_code": r.emp_code,
         "office_name": r.office_name, "position_name": r.position_name,

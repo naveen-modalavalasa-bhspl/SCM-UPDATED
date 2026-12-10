@@ -1,5 +1,5 @@
-import { getEvery } from "@/shared/api/listEvery";
-import { useQuery } from "@tanstack/react-query";
+import { useMemo } from "react";
+import { catalogOption, useItemCatalog } from "@/shared/catalog/itemCatalog";
 import { ArrowDown, FileText, Lock, Trash2 } from "lucide-react";
 import { Field, Input } from "@/shared/components";
 import { Button } from "./ActionButton";
@@ -44,21 +44,12 @@ const lineKey = (line: DraftLine) =>
 
 export const blankLine = (): DraftLine => ({ item_id: "", quantity: "" });
 
-interface MasterItem {
-  id: number;
-  code?: string | null;
-  name: string;
-  uom_code?: string | null;
-  tax_percent?: number | null;
-  description?: string | null;
-}
-
 /**
  * The item picker every procurement form shares.
  *
- * Reads the item master straight from `/api/items` and reuses the indents module's
- * `ItemCombobox` rather than growing a second one — procurement sits after indents
- * in the chain, so importing it is the allowed direction (rule 5).
+ * Reads the shared item catalog (`@/shared/catalog/itemCatalog`) — the one copy of
+ * the item master every module's dropdown uses — through `ItemCombobox`, the shared
+ * `Combobox` under its old name.
  */
 export function LinePicker({
   lines, onChange, showRate = false, showTax = false, showDate = true,
@@ -97,18 +88,17 @@ export function LinePicker({
 }) {
   const toast = useToast();
 
-  const { data: items = [], isLoading } = useQuery({
-    queryKey: ["procurement-items", "all"],
-    queryFn: () => getEvery<MasterItem>("/api/items", { is_active: true }),
-  });
+  // The shared item catalog — one copy per login for every module, every active item,
+  // already warm on most opens (2026-12-10). It carries what a line copies on a pick:
+  // unit, description and the tax prefill.
+  const {
+    data: items = [], isLoading, error: itemsError, refetch: refetchItems,
+  } = useItemCatalog();
 
   const label = (code: string | null | undefined, name: string | null | undefined) =>
     code ? `${code} — ${name ?? ""}`.trim() : name ?? "";
 
-  const options = items.map((item) => ({
-    value: item.id,
-    label: label(item.code, item.name),
-  }));
+  const options = useMemo(() => items.map(catalogOption), [items]);
 
   /** The loaded page, plus the line's own item where that page does not hold it.
    *  `/api/items` is fetched 50 rows at a time, so a requisition line pointing at
@@ -141,7 +131,9 @@ export function LinePicker({
            ...options]
         : options;
     return withSeed.map((option) =>
-      takenElsewhere.has(option.value) ? { ...option, isDisabled: true } : option);
+      takenElsewhere.has(option.value)
+        ? { ...option, isDisabled: true, disabledReason: "Already on another line" }
+        : option);
   };
 
   const packOptions = usePackOptions(
@@ -180,6 +172,8 @@ export function LinePicker({
                 value={line.item_id}
                 options={optionsFor(line)}
                 isLoading={isLoading}
+                loadError={itemsError}
+                onRetry={() => { void refetchItems(); }}
                 isDisabled={disabled || !!line.id}
                 // Pressing a greyed-out row says why rather than doing nothing at all.
                 onDisabledSelect={() =>

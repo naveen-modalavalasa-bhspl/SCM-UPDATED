@@ -216,6 +216,7 @@ export function ReturnLinesEditor({
                     options={options.map((option) => ({
                       ...option,
                       isDisabled: taken.has(option.value),
+                      disabledReason: taken.has(option.value) ? "Already on another line" : undefined,
                     }))}
                     onDisabledSelect={() => setDuplicateWarning(index)}
                     isInvalid={duplicate}

@@ -1,7 +1,7 @@
 """Master-data endpoints. CRUD comes from the MasterDef registry; the only things
 written by hand here are the two HCM mirrors (read-only, rule 10) and item specs,
 whose primary key is item_id rather than a surrogate id."""
-from fastapi import APIRouter, Depends, File, Query, UploadFile
+from fastapi import APIRouter, Depends, File, Header, Query, UploadFile
 from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field, field_validator
 from sqlalchemy import func, select
@@ -14,7 +14,7 @@ from app.platform.hcm.models import HcmDepartment, HcmFacility
 from app.platform.rbac import permissions as perms
 from app.shared.enums import AuditAction, UomClass
 from app.shared.limits import MAX_BATCH_IDS
-from app.shared.masters import combinations, packs
+from app.shared.masters import catalog, combinations, packs
 from app.shared.masters.crud import build_router
 from app.shared.masters.defs import (
     MASTERS, UOM_SUGGESTIONS, VendorMappingIn, build_item_code, build_item_prefix,
@@ -415,6 +415,15 @@ router.include_router(_specs)
 # and has no session. The form asks for it here instead, and writes it back through
 # `ItemIn.generate_unit_code` on save.
 _tracking = APIRouter(tags=["masters"])
+
+
+@_tracking.get("/api/items/catalog")
+async def item_catalog_route(if_none_match: str | None = Header(None),
+                             db: AsyncSession = Depends(get_db),
+                             user=Depends(get_current_user)):
+    """Every active item, slim and unpaged — the one copy every item dropdown shares.
+    Open to any login, like every master read (see `crud.list_rows`)."""
+    return await catalog.catalog_response(db, if_none_match)
 
 
 @_tracking.get("/api/items/next-code")

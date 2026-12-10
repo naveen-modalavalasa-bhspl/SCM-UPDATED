@@ -1,3 +1,4 @@
+import { ListCapNotice } from "@/shared/components/ListCapNotice";
 import { useMemo, useState } from "react";
 import { AlertTriangle, Boxes } from "lucide-react";
 import { PackChips, packable, usePackOptions } from "@/shared/packing";
@@ -447,6 +448,12 @@ function UnitChooser({ lot, value, onChange, max, heldBy }: {
       {!heldBy && <Input placeholder="Search a serial / IMEI / code" value={search}
                          onChange={(e) => setSearch(e.target.value)} />}
       <div className="max-h-48 overflow-auto rounded-lg border border-line p-2">
+        {!units.isLoading && (
+          <div className="mb-2">
+            <ListCapNotice shown={units.data?.items?.length ?? 0} total={units.data?.total}
+                           noun="units" hint="search a serial / IMEI / code to narrow" />
+          </div>
+        )}
         {units.isLoading ? <div className="text-sm text-muted">Loading units…</div>
           : rows.length === 0 ? <div className="text-sm text-muted">No free units on this lot.</div>
           : rows.map((u) => {

@@ -1,3 +1,4 @@
+import { OptionSkeleton } from "@/shared/components/Combobox";
 import { useEffect, useMemo, useState } from "react";
 import { Autocomplete, AutocompleteItem } from "@heroui/react";
 import { useQuery } from "@tanstack/react-query";
@@ -67,6 +68,7 @@ export function ItemPicker({
       : loaded;
   }, [data, fallback]);
 
+  const truncatedAt = (data as { truncatedAt?: number | null } | undefined)?.truncatedAt ?? null;
   const chosen = rows.find((row) => row.id === value);
   const chosenLabel = chosen ? `${chosen.code ?? ""} — ${chosen.name}` : "";
   const empty = !isFetching && rows.length === 0;
@@ -132,9 +134,16 @@ export function ItemPicker({
         inputProps={{
           classNames: { inputWrapper: "min-h-11 border-line bg-content1" },
         }}
+        isLoading={isFetching}
         listboxProps={{
+          // The server's ceiling cut this list: say so, or a short list reads as all.
+          bottomContent: truncatedAt ? (
+            <div className="sticky bottom-0 border-t border-line bg-warn-bg/80 px-3 py-1.5 text-[11px] text-warn backdrop-blur">
+              More than {truncatedAt.toLocaleString()} items — type to narrow the list.
+            </div>
+          ) : undefined,
           emptyContent: isFetching ? (
-            <div className="py-4 text-center text-xs text-muted">Looking…</div>
+            <OptionSkeleton rows={4} />
           ) : onlyHere ? (
             <div className="flex flex-col items-center gap-2 px-3 py-4 text-center">
               <span className="text-xs text-muted">Nothing matching is on the shelf here.</span>

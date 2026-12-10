@@ -88,6 +88,24 @@ async def allowed_item_ids(db: AsyncSession, user) -> set[int]:
             if (scope_type, int(scope_id)) in scopes}
 
 
+async def denied_item_ids(db: AsyncSession, user) -> dict:
+    """What THIS login may not ask for, as ids — for the shared item catalog.
+
+    The indent picker reads the one cached item catalog every module shares and hides
+    these. Serving the restriction instead of a second, narrowed copy of the catalog is
+    what keeps the picker uncapped (the narrowed list stopped at 500) and the catalog
+    one download per login. `restricted: False` means nothing is tagged at all — the
+    overwhelmingly common case, answered with one query.
+
+    Advice for the screen, never the gate: `assert_items_allowed` still decides.
+    """
+    restricted = await _restricted_item_ids(db)
+    if not restricted:
+        return {"restricted": False, "denied_ids": []}
+    allowed = await allowed_item_ids(db, user)
+    return {"restricted": True, "denied_ids": sorted(restricted - allowed)}
+
+
 async def eligible_filter(db: AsyncSession, user):
     """A WHERE clause for `mst_items`, or None when nothing is restricted.
 

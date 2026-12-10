@@ -221,6 +221,11 @@ export const indentApi = {
     }[]>(
       "/api/indents/eligible-items", { params: { search: search || undefined } },
     ).then((r) => r.data),
+  /** The item ids this requester may NOT raise, applied over the shared item catalog
+   *  (`useEligibleItems`). `restricted: false` = nothing is tagged, everything open. */
+  deniedItems: () =>
+    api.get<{ restricted: boolean; denied_ids: number[] }>("/api/indents/eligible-items/denied")
+      .then((r) => r.data),
   offices: () => api.get<{ items: Option[] }>("/api/indents/options/offices").then((r) => r.data.items),
   /**
    * The Region/Location values actually present on the caller's visible indents —
