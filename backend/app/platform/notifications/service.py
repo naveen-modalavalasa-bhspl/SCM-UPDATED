@@ -39,6 +39,7 @@ DOC_LINKS: dict[str, str] = {
     "PURCHASE_RETURN": "/warehouse/purchase-returns/{id}",
     "STOCK_ADJUSTMENT": "/inventory/adjustments?review={id}",
     "STOCK_EDIT": "/inventory/stock-edits?review={id}",
+    "ISSUE_INVOICE": "/warehouse/invoices/{id}",
     "VENDOR_PAYMENT": "/accounts/payments?review={id}",
     "STOCK_TRANSFER": "/inventory/transfers?tab=orders&review={id}",
     # SCM_0074 / SCM_0075 (2026-10-31): every document type the engine notifies about

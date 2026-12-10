@@ -5178,3 +5178,61 @@ class LineWarrantyIn(BaseModel):
     card_no: str | None = Field(default=None, max_length=100)
     attachment_id: int | None = None
     units: list[UnitWarrantyIn] = Field(default_factory=list, max_length=10_000)
+
+
+# --------------------------------------------------------------------------- #
+# Issue invoices (2026-12-10) — see issue_invoices.py
+# --------------------------------------------------------------------------- #
+
+class InvoicePartyIn(BaseModel):
+    """Seller or buyer block as printed. Every field optional except the buyer's
+    name, which the service requires."""
+    name: str | None = Field(None, max_length=200)
+    address: str | None = Field(None, max_length=600)
+    phone: str | None = Field(None, max_length=40)
+    dl_no: str | None = Field(None, max_length=200)
+    gstin: str | None = Field(None, max_length=15)
+    pan: str | None = Field(None, max_length=10)
+    state: str | None = Field(None, max_length=100)
+
+
+class InvoiceLineIn(BaseModel):
+    """What the person may set on a line. Item, batch and quantity come from the
+    issue; totals from the server."""
+    key: str = Field(..., max_length=120)
+    rate: Decimal | None = Field(None, ge=0, le=Decimal("99999999"))
+    gst_pct: Decimal | None = Field(None, ge=0, le=100)
+    mrp: Decimal | None = Field(None, ge=0, le=Decimal("99999999"))
+
+
+class IssueInvoiceIn(BaseModel):
+    issue_id: int | None = None
+    invoice_date: date
+    tax_mode: Literal["CGST_SGST", "IGST"]
+    rate_includes_tax: bool = True
+    invoice_type: str | None = Field("Credit", max_length=20)
+    round_off: bool = False
+    discount_pct: Decimal = Field(Decimal("0"), ge=0, le=100)
+    adjust_amt: Decimal = Field(Decimal("0"), ge=Decimal("-99999999"), le=Decimal("99999999"))
+    seller: InvoicePartyIn = InvoicePartyIn()
+    buyer: InvoicePartyIn = InvoicePartyIn()
+    transport: str | None = Field(None, max_length=200)
+    vehicle_no: str | None = Field(None, max_length=50)
+    ack_no: str | None = Field(None, max_length=100)
+    irn_no: str | None = Field(None, max_length=200)
+    note: str | None = Field(None, max_length=500)
+    lines: list[InvoiceLineIn] = Field(default_factory=list, max_length=MAX_DOCUMENT_LINES)
+    # Save and submit in one press — the form's "Submit for approval" after both
+    # confirmations. False keeps it a draft.
+    submit: bool = False
+
+    @model_validator(mode="after")
+    def _parties_as_dicts(self):
+        # The service reads plain dicts (they are stored as JSON snapshots).
+        object.__setattr__(self, "seller", self.seller.model_dump())
+        object.__setattr__(self, "buyer", self.buyer.model_dump())
+        return self
+
+
+class InvoiceDecisionIn(BaseModel):
+    remarks: str | None = Field(None, max_length=500)

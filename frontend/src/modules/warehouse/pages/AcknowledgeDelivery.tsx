@@ -8,6 +8,7 @@ import { Button, Can, Card, ConfirmModal, ErrorBanner, Field, Input, PageHeader,
 import { MetaCard, MetaRow, Section } from "../components/DocumentMeta";
 import { LinesEditor, QtyInput, type LineColumn } from "../components/LinesEditor";
 import { AttachmentsPanel } from "../components/AttachmentsPanel";
+import { IssueInvoicesPanel } from "../components/IssueInvoicesPanel";
 import { Timeline, toTimeline } from "../components/Timeline";
 import { acknowledgeDispatch, forwardDispatch, getDispatch, listDispatches, scanCode } from "../api";
 import { fmtDate, fmtQty, num } from "../format";
@@ -385,6 +386,8 @@ export default function AcknowledgeDelivery() {
               )}
             </Card>
           ) : null}
+
+          <IssueInvoicesPanel dispatchId={doc.id} />
 
           <Section title="What arrived" hint="Enter what was actually counted, not what was sent.">
             {grouped && (

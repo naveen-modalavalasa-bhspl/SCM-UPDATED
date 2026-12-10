@@ -422,6 +422,12 @@ PAGES: list[PageDef] = [
     PageDef("wh_qc_outward", "/warehouse/qc-outward", "Outward QC",
             parent="grp_warehouse", module="warehouse",
             icon="clipboard-check", sort_order=51),
+    # Invoices for posted material issues (2026-12-10). Right after Material Issues
+    # (49); it shares 50 with Material Returns and sorts first by name; a page beside the issue, never a step in
+    # its flow — QC and consignments do not wait for it.
+    PageDef("wh_invoices", "/warehouse/invoices", "Invoices",
+            parent="grp_warehouse", module="warehouse", icon="receipt",
+            sort_order=50),
     PageDef("wh_demand_pool", "/warehouse/demand-pool", "Demand Pool",
             parent="grp_warehouse", module="warehouse", icon="pie-chart",
             sort_order=41),

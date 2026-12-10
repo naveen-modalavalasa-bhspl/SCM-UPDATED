@@ -42,7 +42,7 @@ export function notificationKind(row: NotificationRow): NotificationKind {
   const t = (row.entity_type ?? "").toUpperCase();
   if (t.startsWith("INDENT") || t === "MONTHLY_INDENT") return "indent";
   if (["PO", "RFQ", "QUOTATION", "REQUISITION", "CONSOLIDATION", "MR", "DESPATCH_NOTE"].includes(t)) return "procurement";
-  if (["WH_ISSUE", "ISSUE", "OWN_STOCK_ISSUE", "FORWARD_ISSUE", "GRN", "RECEIPT", "DISPATCH", "PURCHASE_RETURN"].includes(t)) return "warehouse";
+  if (["WH_ISSUE", "ISSUE", "OWN_STOCK_ISSUE", "FORWARD_ISSUE", "GRN", "RECEIPT", "DISPATCH", "PURCHASE_RETURN", "ISSUE_INVOICE"].includes(t)) return "warehouse";
   if (t.startsWith("STOCK_TRANSFER") || t === "STOCK_MOVEMENT_ORDER") return "transfer";
   if (t.includes("ALLOCATION")) return "allocation";
   if (["STK_BALANCE", "STOCK_ADJUSTMENT", "STOCK_EDIT"].includes(t)) return "stock";

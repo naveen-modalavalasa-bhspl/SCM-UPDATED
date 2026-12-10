@@ -23,6 +23,7 @@ import {
 } from "@/shared/packing";
 import { SerialNumbersModal } from "@/modules/warehouse/components/SerialNumbersModal";
 import { DocLabelsDialog } from "@/modules/warehouse/components/DocLabelsDialog";
+import { IssueInvoicesPanel } from "@/modules/warehouse/components/IssueInvoicesPanel";
 import { TrackingBadge, useTrackingMeta } from "@/modules/warehouse/components/TrackingBadge";
 import type { TrackingType } from "@/modules/warehouse/types";
 import { indentApi, indentKeys, receiptApi, useIndentAccountScope, type ReceiptKind } from "../api";
@@ -711,6 +712,13 @@ function AcknowledgementDetail({ row, kind, onDone, accountScope, qc, backTo, ba
       )}
       {labelDispatch !== null && <DocLabelsDialog open={labelDispatch !== null} onClose={() => setLabelDispatch(null)}
                        doc={labelDispatch !== null ? { type: "RECEIPT", id: labelDispatch } : null} />}
+
+      {/* The approved invoice behind this delivery, read-only — only for logins that
+          may view invoices, and never a condition of acknowledging. */}
+      <IssueInvoicesPanel
+        indentId={kind === "issue" ? null : row.indent_id}
+        issueId={kind === "issue" ? row.indent_id : null}
+      />
 
       <ReceiptHeader
         row={row}

@@ -1236,6 +1236,47 @@ hierarchies of the vendor's own mapped items only, scoped on the token.
   (`procurement/ledger.py` `_with`). **PO Copy** carries `item_description` (BUG_0012),
   shown under every PO line (`LineDescription`).
 
+### Issue invoices: beside the issue, priced off the batch (2026-12-10)
+
+**Warehouse › Invoices** (`/warehouse/invoices`, page `wh_invoices`, `issue_invoice.view /
+create / approve / cancel`, fail-closed) lists every POSTED outward issue with its invoice;
+tiles are the queues (Needs an invoice, Drafts, Awaiting approval, Returned, Approved),
+filters are project and destination (both SERVED by `/invoices/options`, the destination
+being one SQL expression, `_destination_name_sql`, so the menu offers exactly what the
+filter matches). Backend `warehouse/issue_invoices.py`, tables `out_issue_invoices` /
+`out_issue_invoice_items` (migration `c5e7a9b1d3f6`, which is ALSO the merge of the two
+heads `a3c5e7b9d1f2` + `b4d6f8a0c2e3`). Screens `IssueInvoices`, `IssueInvoicePage`,
+`InvoiceSheet`, `InvoiceDialogs`, `IssueInvoicesPanel`.
+
+- **It never sits in the flow.** Issue → outward QC → consignment → dispatch →
+  acknowledgement neither reads nor waits for it. No stock moves, no ledger row.
+- **Prices come from the line's BATCH** (`stk_batches.rate`), else the item's purchase
+  price, else the issue line's rate; GST % from the HSN master (`gst_rate`, else
+  `tax_percent`). One invoice line per item + batch (picks of one batch fold together).
+  Rate, GST % and O.MRP are editable until submit; product, batch and quantity are the
+  issue's and are rebuilt from it on every save — never the client's.
+- **The arithmetic is the paper bill's** (`invoice_math.py`, mirrored by
+  `invoiceMath.ts`, both tested against TR00309 = NET PAYABLE 4747.55): rate includes tax
+  by default (shown as "241.49 + 12.07 tax" under every rate); each tax off the UNROUNDED
+  taxable; discount off the SubTotal including tax; the slab summary and GST Amt AFTER the
+  discount. A client sends rates and percentages, never a total.
+- **Tax mode is asked first** (CGST + SGST or IGST, suggested from the GSTIN state codes,
+  else the address states, with the reason) and can be flipped on the form.
+- **One live invoice per issue** (`LIVE_INVOICE_STATUSES`; the issue row is locked on
+  create). Submit is confirmed twice on screen (the whole sheet, then the final yes),
+  draws the number (series `issue_invoice`, default `TR{SEQ:5}` → TR00309) and starts the
+  `ISSUE_INVOICE` ladder; with none configured, one holder of `issue_invoice.approve` other
+  than the raiser signs. Return goes back to the RAISER (the engine instance is abandoned,
+  a fresh one starts on resubmit). APPROVED is terminal and read-only.
+- **The receiving site sees it read-only** on all three acknowledgement screens (indent,
+  direct issue, warehouse Acknowledge Delivery), APPROVED only — a pending one is named,
+  never priced — and only for `issue_invoice.view`. PDF (`invoice_documents.build_pdf`,
+  Original/Duplicate/Triplicate, unapproved ones marked) and Excel (`build_xlsx`) are
+  drawn from the SAVED figures, never re-priced.
+- Tests: `warehouse/tests/test_issue_invoice_math.py` (pure: maths, words, suggestion,
+  both downloads), `frontend/.../warehouse/tests/invoiceMath.test.ts`,
+  `IssueInvoices.test.tsx`. No DB-backed test yet — the save/approve paths need MySQL.
+
 ### Supplier bank + GST switch, shipping addresses, notifications (2026-11-23)
 
 - **Supplier bank details are MANDATORY** (`procurement/suppliers.bank_problems`: bank

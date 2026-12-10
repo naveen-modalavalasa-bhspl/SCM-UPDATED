@@ -195,6 +195,8 @@ PAGE_TREE = [
     #  P.PICKING_VIEW, 48, "grp_warehouse"),
     ("wh_issues", "/warehouse/material-issues", "Material Issues", "send",
      P.ISSUE_VIEW, 49, "grp_warehouse"),
+    ("wh_invoices", "/warehouse/invoices", "Invoices", "receipt",
+     P.ISSUE_INVOICE_VIEW, 50, "grp_warehouse"),
     ("wh_material_returns", "/warehouse/material-returns", "Material Returns",
      "undo-2", P.ISSUE_VIEW, 50, "grp_warehouse"),
     # Its OWN page code, not `inspection.view` like its inbound neighbour above: the

@@ -1082,6 +1082,32 @@ from app.platform.rbac.permissions import (  # noqa: F401  (re-exported)
 from app.platform.rbac.permissions import ISSUE_ISSUE as ISSUE_POST  # noqa: F401
 
 
+class IssueInvoiceStatus(str, Enum):
+    """`out_issue_invoices.status`. Prices are free while DRAFT / RETURNED and fixed
+    from submission on; APPROVED is terminal (a wrong invoice is cancelled only before
+    it is signed, never edited after)."""
+    DRAFT = "DRAFT"
+    PENDING_APPROVAL = "PENDING_APPROVAL"
+    RETURNED = "RETURNED"
+    APPROVED = "APPROVED"
+    REJECTED = "REJECTED"
+    CANCELLED = "CANCELLED"
+
+
+#: An issue holds at most one invoice in these states; a second "Create invoice"
+#: opens it instead of raising another.
+LIVE_INVOICE_STATUSES = (
+    IssueInvoiceStatus.DRAFT.value, IssueInvoiceStatus.PENDING_APPROVAL.value,
+    IssueInvoiceStatus.RETURNED.value, IssueInvoiceStatus.APPROVED.value,
+)
+
+
+class InvoiceTaxMode(str, Enum):
+    """Same state: CGST + SGST, each half the HSN rate. Across states: IGST, all of it."""
+    CGST_SGST = "CGST_SGST"
+    IGST = "IGST"
+
+
 class StockEditStatus(str, Enum):
     """`whs_stock_edits.status` — a stock correction's lifecycle. Nothing is written
     to the batch or the unit until APPROVED."""

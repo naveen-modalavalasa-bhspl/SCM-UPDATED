@@ -32,6 +32,8 @@ import PurchaseReturnForm from "./pages/PurchaseReturnForm";
 import PurchaseReturns from "./pages/PurchaseReturns";
 import PurchaseReturnDetail from "./pages/PurchaseReturnDetail";
 import WarehouseDemandPoolPage from "./pages/WarehouseDemandPoolPage";
+import IssueInvoices from "./pages/IssueInvoices";
+import IssueInvoicePage from "./pages/IssueInvoicePage";
 
 /**
  * The warehouse module's own router.
@@ -158,6 +160,11 @@ export function WarehouseModule() {
       <Route path="material-returns" element={<MaterialIssues direction="IN" />} />
       <Route path="material-returns/new" element={<MaterialIssueForm direction="IN" />} />
       <Route path="material-returns/:id" element={<MaterialIssueForm direction="IN" />} />
+
+      {/* Invoices for posted issues (2026-12-10) — beside the issue flow, never in it. */}
+      <Route path="invoices" element={<IssueInvoices />} />
+      <Route path="invoices/new" element={<IssueInvoicePage />} />
+      <Route path="invoices/:id" element={<IssueInvoicePage />} />
 
       <Route path="consignments" element={<Navigate to="/logistics/consignments" replace />} />
       <Route path="consignments/new" element={<Navigate to="/logistics/consignments/new" replace />} />

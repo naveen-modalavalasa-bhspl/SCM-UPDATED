@@ -203,6 +203,14 @@ QC_OUTWARD_DELETE = "qc_outward.delete"
 PUTAWAY_DELETE = "putaway.delete"
 PICKING_DELETE = "picking.delete"
 ISSUE_DELETE = "issue.delete"
+# GST invoices for posted material issues (2026-12-10, Warehouse > Invoices). Their
+# own codes, fail-closed: prices are commercial information, so a storekeeper who
+# can see an issue does not thereby see what it was billed at. `issue_invoice.view`
+# is also what shows the invoice card on the receiving site's Acknowledgement.
+ISSUE_INVOICE_VIEW = "issue_invoice.view"
+ISSUE_INVOICE_CREATE = "issue_invoice.create"
+ISSUE_INVOICE_APPROVE = "issue_invoice.approve"
+ISSUE_INVOICE_CANCEL = "issue_invoice.cancel"
 DISPATCH_DELETE = "dispatch.delete"
 RETURN_DELETE = "return.delete"
 MOVEMENT_DELETE = "movement.delete"
@@ -466,6 +474,14 @@ ALL_PERMISSIONS: list[Perm] = [
          "Open a coded pack to issue part of it (break bulk)"),
     Perm(ISSUE_FORWARD, "warehouse", "issue", "forward",
          "Forward an arrived consignment on to a point below"),
+    Perm(ISSUE_INVOICE_VIEW, "warehouse", "issue_invoice", "view",
+         "View issue invoices (and the invoice on an acknowledgement)"),
+    Perm(ISSUE_INVOICE_CREATE, "warehouse", "issue_invoice", "create",
+         "Create, price and submit an invoice for a material issue"),
+    Perm(ISSUE_INVOICE_APPROVE, "warehouse", "issue_invoice", "approve",
+         "Approve, return or reject issue invoices"),
+    Perm(ISSUE_INVOICE_CANCEL, "warehouse", "issue_invoice", "cancel",
+         "Cancel a draft or returned issue invoice"),
     Perm(RECEIPT_VIEW, "warehouse", "receipt", "view", "View goods receipts"),
     Perm(RECEIPT_CREATE, "warehouse", "receipt", "create", "Create goods receipts"),
     Perm(RECEIPT_POST, "warehouse", "receipt", "post", "Post a goods receipt"),
@@ -781,6 +797,7 @@ PAGE_VIEW_CODES: list[tuple[str, str, str]] = [
     ("wh_segregation", "warehouse", "Warehouse · Stock Segregation"),
     ("wh_stock_movements", "warehouse", "Warehouse · Stock Movements"),
     ("wh_issues", "warehouse", "Warehouse · Material Issues"),
+    ("wh_invoices", "warehouse", "Warehouse · Invoices"),
     # The two screens the catalogue never listed, so the Job Profiles tick for each
     # was somebody else's ACTION: Material Returns rode on `issue.view` (shared with
     # Material Issues until that got its own code) and Acknowledge Delivery rode on

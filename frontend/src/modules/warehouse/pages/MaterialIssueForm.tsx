@@ -10,7 +10,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Accordion, AccordionItem } from "@heroui/react";
-import { ArrowLeft, Info, Lock, MapPin, FileText, ChevronRight, ChevronDown, Tag } from "lucide-react";
+import { ArrowLeft, Info, Lock, MapPin, FileText, ChevronRight, ChevronDown, Receipt, Tag } from "lucide-react";
 import { SplitFamilyCard } from "../components/SplitFamilyCard";
 import { ChangedElsewhereBanner, isStaleSave } from "../components/ChangedElsewhereBanner";
 import { MetaCard, MetaRow, Section } from "../components/DocumentMeta";
@@ -1567,6 +1567,15 @@ export default function MaterialIssueForm({ direction = "OUT", basePath }: {
             <Button variant="ghost" onClick={() => nav(listPath)}>
               <ArrowLeft className="h-4 w-4" /> Back
             </Button>
+            {/* The invoice beside a posted issue (2026-12-10). Opens the one it already
+                has, or starts one; it never holds QC, consignment or dispatch. */}
+            {editing && direction === "OUT" && doc?.is_stock_posted && (
+              <Can do="issue_invoice.create">
+                <Button variant="subtle" onClick={() => nav(`/warehouse/invoices/new?issue=${doc.id}`)}>
+                  <Receipt className="h-4 w-4" /> Invoice
+                </Button>
+              </Can>
+            )}
             {!locked && (
               <Can do="issue.create">
                 {/* Refused here rather than by the server, because the server can

@@ -1671,3 +1671,111 @@ class StockEditItem(Base):
 
 
 doc_registry.register(DocType.STOCK_EDIT.value, "whs_stock_edits")
+
+
+class IssueInvoice(Base):
+    """`out_issue_invoices` (2026-12-10). A GST invoice for ONE posted material issue.
+
+    Everything printed is SNAPSHOTTED here — both parties' blocks, every line's batch,
+    rate and tax — so the invoice reads the same after a batch rate, an address or a
+    master is edited. Totals are computed by the server (`invoice_math`) from the line
+    inputs; a client never states a total. It moves no stock and writes no ledger row.
+    """
+    __tablename__ = "out_issue_invoices"
+
+    id = pk()
+    invoice_no = Column(String(50), unique=True, nullable=True)   # drawn at submit
+    invoice_date = Column(Date, nullable=False)
+    issue_id = Column(BigInteger, index=True, nullable=False)
+    issue_no = Column(String(50), nullable=True)
+    indent_id = Column(BigInteger, index=True, nullable=True)
+    indent_no = Column(String(50), nullable=True)
+    warehouse_id = Column(BigInteger, index=True, nullable=True)
+    warehouse_name = Column(String(200), nullable=True)
+    project_id = Column(BigInteger, index=True, nullable=True)
+    project_name = Column(String(200), nullable=True)
+    destination_key = Column(String(80), index=True, nullable=True)
+    destination_name = Column(String(200), nullable=True)
+
+    tax_mode = Column(String(12), nullable=False)
+    rate_includes_tax = Column(Boolean, nullable=False, default=True)
+    invoice_type = Column(String(20), nullable=False, default="Credit")
+    round_off = Column(Boolean, nullable=False, default=False)
+
+    # The two parties, as printed. {name, address, phone, dl_no, gstin, pan}
+    seller = Column(JSON, nullable=True)
+    buyer = Column(JSON, nullable=True)
+    transport = Column(String(200), nullable=True)
+    vehicle_no = Column(String(50), nullable=True)
+    ack_no = Column(String(100), nullable=True)
+    irn_no = Column(String(200), nullable=True)
+    note = Column(String(500), nullable=True)
+
+    discount_pct = Column(Numeric(6, 3), nullable=False, default=0)
+    adjust_amt = Column(MONEY, nullable=False, default=0)
+    rounding_amt = Column(MONEY, nullable=False, default=0)
+    sub_total = Column(MONEY, nullable=False, default=0)
+    discount_amt = Column(MONEY, nullable=False, default=0)
+    taxable_total = Column(MONEY, nullable=False, default=0)
+    gst_total = Column(MONEY, nullable=False, default=0)
+    net_payable = Column(MONEY, nullable=False, default=0)
+    item_count = Column(Integer, nullable=False, default=0)
+    unit_count = Column(QTY, nullable=False, default=0)
+    # The 0/5/12/18/28 summary as printed: [{rate, taxable, cgst, sgst, igst}]
+    slabs = Column(JSON, nullable=True)
+
+    status = Column(String(30), index=True, nullable=False)
+    current_approver_name = Column(String(300), nullable=True)
+    submitted_at = Column(DateTime, nullable=True)
+    approved_by_id = soft_fk()
+    approved_by_name = Column(String(200), nullable=True)
+    approved_at = Column(DateTime, nullable=True)
+    decision_note = Column(String(500), nullable=True)
+    created_by_id = soft_fk()
+    created_by_name = Column(String(200), nullable=True)
+    created_at = created_at_col()
+    updated_at = updated_at_col()
+
+    items = relationship("IssueInvoiceItem", back_populates="invoice",
+                         cascade="all, delete-orphan", lazy="selectin",
+                         order_by="IssueInvoiceItem.line_no")
+
+
+class IssueInvoiceItem(Base):
+    """One invoice line: one item + batch of the issue (several picks of one batch
+    fold into one line, as on paper). `base_rate` is the rate WITHOUT tax the line
+    started from; `rate` is what the user priced it at, inclusive or not per the
+    invoice's `rate_includes_tax`."""
+    __tablename__ = "out_issue_invoice_items"
+
+    id = pk()
+    invoice_id = Column(ForeignKey("out_issue_invoices.id", ondelete="CASCADE"),
+                        index=True, nullable=False)
+    line_no = Column(Integer, nullable=False, default=1)
+    issue_item_ids = Column(JSON, nullable=True)
+    item_id = Column(BigInteger, nullable=False)
+    item_code = Column(String(50), nullable=True)
+    item_name = Column(String(300), nullable=True)
+    pack = Column(String(100), nullable=True)
+    mrp = Column(RATE, nullable=True)
+    hsn_code = Column(String(20), nullable=True)
+    batch_id = Column(BigInteger, nullable=True)
+    batch_no = Column(String(50), nullable=True)
+    expiry_date = Column(Date, nullable=True)
+    qty = Column(QTY, nullable=False, default=0)
+    rate = Column(RATE, nullable=False, default=0)
+    rate_source = Column(String(20), nullable=True)   # BATCH | ITEM_PRICE | EDITED | NONE
+    gst_pct = Column(Numeric(6, 3), nullable=False, default=0)
+    taxable_amt = Column(MONEY, nullable=False, default=0)
+    cgst_pct = Column(Numeric(6, 3), nullable=False, default=0)
+    cgst_amt = Column(MONEY, nullable=False, default=0)
+    sgst_pct = Column(Numeric(6, 3), nullable=False, default=0)
+    sgst_amt = Column(MONEY, nullable=False, default=0)
+    igst_pct = Column(Numeric(6, 3), nullable=False, default=0)
+    igst_amt = Column(MONEY, nullable=False, default=0)
+    total_amt = Column(MONEY, nullable=False, default=0)
+
+    invoice = relationship("IssueInvoice", back_populates="items")
+
+
+doc_registry.register(DocType.ISSUE_INVOICE.value, "out_issue_invoices")

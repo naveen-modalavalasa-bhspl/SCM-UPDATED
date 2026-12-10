@@ -244,12 +244,16 @@ _DEFAULT_PREFIXES = {"indent": "IND",
                      # is what the desk calls it; the three-letter fallback for
                      # QUOTE_CHANGE_REQUEST would have been "QUO", which is what
                      # the quotation itself is already numbered as.
-                     "quote_change_request": "CR"}
+                     "quote_change_request": "CR",
+                     # Issue invoices (2026-12-10) print as on the paper bill they
+                     # replaced: TR00309. Edit the series to change it.
+                     "issue_invoice": "TR"}
 
 
 # A doc type whose number is more than prefix/year/sequence says so here, or the
 # auto-created series would quietly drop the extra tokens the caller passes.
-_DEFAULT_PATTERNS = {"lot": "{PREFIX}/{WH}/{PATH}/{FY}/{SEQ:5}"}
+_DEFAULT_PATTERNS = {"lot": "{PREFIX}/{WH}/{PATH}/{FY}/{SEQ:5}",
+                     "issue_invoice": "{PREFIX}{SEQ:5}"}
 
 
 def default_prefix(doc_type: str) -> str:

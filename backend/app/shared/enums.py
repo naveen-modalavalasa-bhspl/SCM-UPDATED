@@ -247,6 +247,10 @@ class DocType(str, Enum):
     # Accounts. A payment against one milestone of a PO's payment terms, recorded by
     # the accounts desk and signed on its own ladder before the milestone reads paid.
     VENDOR_PAYMENT = "VENDOR_PAYMENT"
+    # A GST invoice for a POSTED material issue (2026-12-10): priced off each line's
+    # batch, taxed CGST+SGST or IGST, and signed on its own ladder. It sits BESIDE the
+    # issue and never in front of anything — QC, consignment and dispatch never wait.
+    ISSUE_INVOICE = "ISSUE_INVOICE"
 
 
 # --------------------------------------------------------------------------- #

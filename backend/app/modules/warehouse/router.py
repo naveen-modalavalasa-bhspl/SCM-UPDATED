@@ -42,7 +42,11 @@ from app.modules.warehouse import issue_labels as doc_labels
 from app.modules.warehouse import packing as wh_packing
 from app.modules.warehouse import audit_writeoff
 from app.modules.warehouse import warranty
+from app.modules.warehouse import issue_invoices
 from app.platform.rbac.permissions import STOCK_ADJUST
+from app.platform.rbac.permissions import (
+    ISSUE_INVOICE_APPROVE, ISSUE_INVOICE_CANCEL, ISSUE_INVOICE_CREATE, ISSUE_INVOICE_VIEW,
+)
 from app.platform.rbac.permissions import (
     STOCK_EDIT_APPROVE, STOCK_EDIT_CREATE, STOCK_EDIT_VIEW,
     STOCK_PROJECT_HOLD_MANAGE, STOCK_PROJECT_HOLD_OVERRIDE, STOCK_PROJECT_HOLD_VIEW,
@@ -2451,6 +2455,126 @@ async def reject_stock_edit(edit_id: int, body: s.StockEditDecisionIn | None = N
                             user=Depends(require_permission(STOCK_EDIT_APPROVE))):
     return await stock_edits.act_on_edit(db, edit_id, "REJECT", user,
                                          remarks=body.remarks if body else None)
+
+
+# --------------------------------------------------------------------------- #
+# Issue invoices (2026-12-10) — Warehouse > Invoices. Rules in issue_invoices.py.
+# Static paths first: "/invoices/issues" must never be read as an invoice id.
+# --------------------------------------------------------------------------- #
+
+PDF_MEDIA = "application/pdf"
+
+
+@router.get("/invoices/issues")
+async def invoice_issue_list(params: PageParams = Depends(), project_id: int | None = None,
+                             destination: str | None = None,
+                             invoice_status: str | None = None, search: str | None = None,
+                             date_from: date | None = None, date_to: date | None = None,
+                             db: AsyncSession = Depends(get_db),
+                             user=Depends(require_permission(ISSUE_INVOICE_VIEW))):
+    """Posted issues with their invoice, filtered by project / destination / status."""
+    return await issue_invoices.list_issues_for_invoicing(
+        db, params, user, project_id=project_id, destination=destination,
+        invoice_status=invoice_status, search=search, date_from=date_from, date_to=date_to)
+
+
+@router.get("/invoices/options")
+async def invoice_filter_options(db: AsyncSession = Depends(get_db),
+                                 user=Depends(require_permission(ISSUE_INVOICE_VIEW))):
+    return await issue_invoices.filter_options(db, user)
+
+
+@router.get("/invoices/for-acknowledgement")
+async def invoices_for_acknowledgement(indent_id: int | None = None,
+                                       issue_id: int | None = None,
+                                       dispatch_id: int | None = None,
+                                       db: AsyncSession = Depends(get_db),
+                                       user=Depends(require_permission(ISSUE_INVOICE_VIEW))):
+    """Approved invoices (read-only) behind what a site is acknowledging."""
+    return await issue_invoices.for_acknowledgement(
+        db, user, indent_id=indent_id, issue_id=issue_id, dispatch_id=dispatch_id)
+
+
+@router.get("/invoices/draft/{issue_id}")
+async def invoice_draft(issue_id: int, db: AsyncSession = Depends(get_db),
+                        user=Depends(require_permission(ISSUE_INVOICE_CREATE))):
+    """What the form opens on: batch prices, HSN tax, both parties, the tax suggestion."""
+    return await issue_invoices.draft_for_issue(db, issue_id, user)
+
+
+@router.post("/invoices")
+async def invoice_create(body: s.IssueInvoiceIn, db: AsyncSession = Depends(get_db),
+                         user=Depends(require_permission(ISSUE_INVOICE_CREATE))):
+    return await issue_invoices.create_invoice(db, body, user)
+
+
+@router.get("/invoices/{invoice_id}")
+async def invoice_get(invoice_id: int, db: AsyncSession = Depends(get_db),
+                      user=Depends(require_permission_or(
+                          ISSUE_INVOICE_VIEW, ISSUE_INVOICE_APPROVE,
+                          issue_invoices.approver_in_reach))):
+    return await issue_invoices.get_invoice(db, invoice_id, user)
+
+
+@router.put("/invoices/{invoice_id}")
+async def invoice_update(invoice_id: int, body: s.IssueInvoiceIn,
+                         db: AsyncSession = Depends(get_db),
+                         user=Depends(require_permission(ISSUE_INVOICE_CREATE))):
+    return await issue_invoices.update_invoice(db, invoice_id, body, user)
+
+
+@router.post("/invoices/{invoice_id}/submit")
+async def invoice_submit(invoice_id: int, db: AsyncSession = Depends(get_db),
+                         user=Depends(require_permission(ISSUE_INVOICE_CREATE))):
+    return await issue_invoices.submit_invoice(db, invoice_id, user)
+
+
+@router.post("/invoices/{invoice_id}/approve")
+async def invoice_approve(invoice_id: int, body: s.InvoiceDecisionIn | None = None,
+                          db: AsyncSession = Depends(get_db),
+                          user=Depends(require_permission(ISSUE_INVOICE_APPROVE))):
+    return await issue_invoices.act_on_invoice(db, invoice_id, "APPROVE", user,
+                                               remarks=body.remarks if body else None)
+
+
+@router.post("/invoices/{invoice_id}/return")
+async def invoice_return(invoice_id: int, body: s.InvoiceDecisionIn,
+                         db: AsyncSession = Depends(get_db),
+                         user=Depends(require_permission(ISSUE_INVOICE_APPROVE))):
+    return await issue_invoices.act_on_invoice(db, invoice_id, "RETURN", user,
+                                               remarks=body.remarks)
+
+
+@router.post("/invoices/{invoice_id}/reject")
+async def invoice_reject(invoice_id: int, body: s.InvoiceDecisionIn,
+                         db: AsyncSession = Depends(get_db),
+                         user=Depends(require_permission(ISSUE_INVOICE_APPROVE))):
+    return await issue_invoices.act_on_invoice(db, invoice_id, "REJECT", user,
+                                               remarks=body.remarks)
+
+
+@router.post("/invoices/{invoice_id}/cancel")
+async def invoice_cancel(invoice_id: int, body: s.InvoiceDecisionIn,
+                         db: AsyncSession = Depends(get_db),
+                         user=Depends(require_permission(ISSUE_INVOICE_CANCEL))):
+    return await issue_invoices.cancel_invoice(db, invoice_id, user, body.remarks)
+
+
+@router.get("/invoices/{invoice_id}/pdf")
+async def invoice_pdf(invoice_id: int, copy: str = "ORIGINAL",
+                      db: AsyncSession = Depends(get_db),
+                      user=Depends(require_permission(ISSUE_INVOICE_VIEW))):
+    body, name = await issue_invoices.pdf_download(db, invoice_id, copy)
+    return Response(body, media_type=PDF_MEDIA,
+                    headers={"Content-Disposition": f'attachment; filename="{name}"'})
+
+
+@router.get("/invoices/{invoice_id}/excel")
+async def invoice_excel(invoice_id: int, db: AsyncSession = Depends(get_db),
+                        user=Depends(require_permission(ISSUE_INVOICE_VIEW))):
+    body, name = await issue_invoices.xlsx_download(db, invoice_id)
+    return Response(body, media_type=XLSX_MEDIA,
+                    headers={"Content-Disposition": f'attachment; filename="{name}"'})
 
 
 supplier_router = APIRouter(prefix="/api/supplier", tags=["supplier-portal"])
