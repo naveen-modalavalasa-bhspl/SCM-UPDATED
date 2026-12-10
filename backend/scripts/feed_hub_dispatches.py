@@ -576,7 +576,9 @@ class Feeder:
         for item_id, qty in want.items():
             left = qty
             for s in (s for s in sources if s["item_id"] == item_id):
-                take = min(left, Decimal(str(s["drawable_qty"])))
+                # Whole units only: an item counted in NOS refuses 16.98, and older stock
+                # rows can carry a fraction.
+                take = min(left, Decimal(str(s["drawable_qty"])).to_integral_value(rounding="ROUND_FLOOR"))
                 if take <= 0:
                     continue
                 lines.append({"item_id": item_id, "bin_id": s["bin_id"], "batch_id": s["batch_id"],
