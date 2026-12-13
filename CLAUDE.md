@@ -1551,6 +1551,22 @@ same day; migration `f4c6e8a0b2d4`):
 
 ---
 
+### A monthly cycle may give another brand, as one indent always could (2026-12-13)
+
+The cycle screen (`BatchDemandView`) added every brand together and sent none, so the
+save held each line to the brand it asked for: 0 Logitech free, refused, beside 30 Dell.
+`fulfilment_batch` now serves each demand line's asked brand and, per warehouse, every
+brand's FREE stock (`allocations.shelf_by_combination` less `pledged_by_point` through
+`free_for` — the figures the save checks), named in one pass for the whole queue. Each
+shelf row picks the brand it gives with the shared `CombinationPicker` (default "As
+each indent asked" = the old behaviour); an amber note offers the brands that are there
+when an asked one is not; a change asks why and `_decide_combinations` records it per
+line. Both allocation screens read one set of brand rules, `inventory/allocationBrand.ts`.
+The cycle approval screen shows the brand given and "Brand changed · asked for X".
+
+Tests: `indents/tests/test_monthly_brand_change.py`, `inventory/tests/
+batch-demand-brand.test.tsx`.
+
 ## Running at scale, and the attachment rule (2026-09-03)
 
 Three read-only reviews (load rating, field readiness, security) rated the system at
