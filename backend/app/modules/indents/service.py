@@ -7555,6 +7555,13 @@ async def allocation_approval_batches(db: AsyncSession, user,
                     "quantity": float(_d(line.quantity)),
                     "warehouse_id": line.warehouse_id,
                     "warehouse_name": line.warehouse_name,
+                    # The brand given, and — where it is not what the indent asked for
+                    # — what was asked and why (2026-12-13). An approver signing a
+                    # whole cycle must see a brand change before signing it.
+                    **combinations.carry(line),
+                    "no_brand": bool(getattr(line, "no_brand", False)),
+                    "substituted_from": line.substituted_from,
+                    "substitution_reason": line.substitution_reason,
                     # Indexed, not re-scanned: a 900-allocation cycle walked the whole
                     # line list once per allocation.
                 } for line in lines_by_alloc.get(alloc.id, [])],
@@ -8581,6 +8588,10 @@ async def fulfilment_batch(db: AsyncSession, user,
                 "priority": indent.priority,
                 "pending_qty": float(pending),
                 "raised_at": indent.created_at.isoformat() if indent.created_at else None,
+                # What this indent asked for (2026-12-13), so the desk can see it and
+                # give another brand where that one is not on the shelf — exactly as the
+                # single-indent screen always could. The server records the change.
+                **combinations.carry(line),
             })
     if not by_item:
         return {"items": [], "total": 0}
@@ -8608,14 +8619,37 @@ async def fulfilment_batch(db: AsyncSession, user,
     )).all()}
     shelves: dict[int, list[dict]] = defaultdict(list)
     on_hand: dict[int, Decimal] = defaultdict(Decimal)
+    # The same shelves per brand / variant / model (2026-12-13), less what allocations
+    # still in approval have promised — the figures the single-indent screen offers and
+    # the figure the save checks a brand against (`allocations.free_for`). Without them
+    # this screen added every brand together and the save then refused a Logitech line
+    # against 30 Dell: "only 0 is free".
+    stocked_points = {row[1] for row in stock_rows}
+    by_brand = await allocations.shelf_by_combination(db, set(by_item), stocked_points)
+    promised = await allocations.pledged_by_point(
+        db, set(by_item), stocked_points, by_combination=True)
+    combos_at: dict[tuple[int, int], list[dict]] = defaultdict(list)
+    for (i, w, b, v, m_) in sorted(by_brand):
+        free = allocations.free_for(by_brand, promised, i, w, (b, v, m_))
+        if free > 0:
+            combos_at[(i, w)].append({"brand_id": b, "variant_id": v, "model_id": m_,
+                                      "available_qty": float(free)})
+    # Named in ONE pass for the whole queue — three small lookups, never per shelf.
+    every_combo = [c for combos in combos_at.values() for c in combos]
+    await combinations.fill_names(db, every_combo)
+    for combo in every_combo:
+        if not combo["brand_id"]:
+            combo.update(no_brand=True, brand_name="No brand")
     for item_id, warehouse_id, qty in stock_rows:
         quantity = _d(qty)
         on_hand[item_id] += quantity
         if quantity > 0:
+            combos = combos_at.get((item_id, warehouse_id), [])
             shelves[item_id].append({
                 "warehouse_id": warehouse_id,
                 "warehouse_name": names.get(warehouse_id) or f"Warehouse {warehouse_id}",
                 "available_qty": float(quantity),
+                "combinations": combos,
             })
 
     # Lots set aside for a project (Stock Segregation > Project Lots). Not in

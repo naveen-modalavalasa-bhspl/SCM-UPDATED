@@ -17,6 +17,10 @@ import { isChainPoint, orderPoints } from "../warehouseTiers";
 import type {
   AllocationDecision, BatchDemandItem, BatchDemandLine,
 } from "../types";
+import {
+  CombinationPicker, CombinationTag, combinationKey, combinationLabel, type CombinationValue,
+} from "@/shared/combination";
+import { askedFor, combosAt, freeOf, isSubstitute, picked, type ShelfLine } from "../allocationBrand";
 import { QuantityInput } from "@/shared/components/QuantityInput";
 
 /**
@@ -34,10 +38,23 @@ import { QuantityInput } from "@/shared/components/QuantityInput";
  */
 
 /** How one item is being served: out of which shelves, and any hand-set shares. */
+/** One "take this much, of this brand, out of this point" row (2026-12-13). */
+interface Split {
+  wh: string;
+  qty: string;
+  /** The brand this row gives. Unset = "as each indent asked": every line keeps the
+   *  brand its indent named, and an Any line draws whatever the point holds — what
+   *  this screen always did. Picked = the same choice the single-indent screen offers,
+   *  recorded on each indent that asked for something else as a brand change. */
+  combo?: CombinationValue;
+  /** Why another brand than asked. Recorded on every changed line. */
+  reason?: string;
+}
+
 interface ItemPlan {
   /** One rung per source warehouse, exactly like the single-indent allocation screen.
    *  Splitting across points is normal — no single store holds a month of demand. */
-  splits: { wh: string; qty: string }[];
+  splits: Split[];
   /** Lines the allocator typed over, as raw strings so a half-typed "1" on the way to
    *  "12" is not clamped out from under the cursor. */
   edited: Record<number, string>;
@@ -187,6 +204,43 @@ const defaultPlan = (item: BatchDemandItem): ItemPlan => {
   };
 };
 
+/** The item as a shelf line for the shared brand rules (`allocationBrand.ts`). */
+const shelfOf = (item: BatchDemandItem): ShelfLine => ({
+  item_id: item.item_id, warehouses: item.warehouses,
+});
+
+/** What the cycle asked for, grouped by brand: "Logitech 14 · Any brand 6". */
+export function askedGroups(item: BatchDemandItem) {
+  const groups = new Map<string, { asked?: CombinationValue; qty: number; lines: number }>();
+  for (const line of item.demand) {
+    const asked = askedFor(line);
+    const key = asked ? combinationKey(asked) : "any";
+    const group = groups.get(key) ?? { asked, qty: 0, lines: 0 };
+    group.qty = round3(group.qty + line.pending_qty);
+    group.lines += 1;
+    groups.set(key, group);
+  }
+  return [...groups.values()].sort((a, b) => b.qty - a.qty);
+}
+
+/** A row's free stock: of its brand when it names one, else the whole point. */
+export const rowFree = (item: BatchDemandItem, split: Split) => {
+  if (picked(split.combo)) return freeOf(shelfOf(item), split.wh, split.combo);
+  return item.warehouses.find((w) => String(w.warehouse_id) === split.wh)?.available_qty ?? 0;
+};
+
+/** Brands asked for that this point holds none of — the row the save would refuse
+ *  unless the desk picks what to give instead. */
+export const askedMissingAt = (item: BatchDemandItem, wh: string) =>
+  askedGroups(item).filter((g) => g.asked && freeOf(shelfOf(item), wh, g.asked) <= 0);
+
+/** Does this row give some line another brand than it asked for? */
+export const rowChangesBrand = (item: BatchDemandItem, split: Split) =>
+  picked(split.combo) && item.demand.some((line) => isSubstitute(line, split.combo));
+
+const sameRow = (a: Split, b: Split) =>
+  a.wh === b.wh && combinationKey(a.combo) === combinationKey(b.combo);
+
 const planTotal = (plan: ItemPlan) =>
   plan.splits.reduce((sum, s) => sum + (Number(s.qty) || 0), 0);
 
@@ -228,26 +282,31 @@ function buildDecisions(
     return map;
   };
   const pools = plan.splits
-    .map((s) => {
+    .map((s, index) => {
       const wh = Number(s.wh) || 0;
       const shelf = item.warehouses.find((w) => w.warehouse_id === wh);
       return {
+        index,
         wh,
         left: Number(s.qty) || 0,
-        free: shelf ? round3(shelf.available_qty - (shelf.held_qty ?? 0)) : 0,
-        held: holdsAt(wh),
+        // A row naming a brand draws that brand's free stock; holds are not per brand,
+        // so a branded row never spends a project's held lot.
+        free: picked(s.combo) ? rowFree(item, s)
+          : shelf ? round3(shelf.available_qty - (shelf.held_qty ?? 0)) : 0,
+        held: picked(s.combo) ? new Map<number, number>() : holdsAt(wh),
       };
     })
     .filter((p) => p.wh > 0 && p.left > 0);
 
-  // {line: {warehouse: quantity}}, filled in two passes so held stock is spoken for
-  // before any free stock is handed out.
+  // {line: {source row: quantity}}, filled in two passes so held stock is spoken for
+  // before any free stock is handed out. Keyed by the SOURCE ROW, not the point: two
+  // rows on one point giving two brands are two decisions.
   const taken = new Map<number, Map<number, number>>();
   const need = new Map<number, number>(
     item.demand.map((l) => [l.indent_item_id, shares.get(l.indent_item_id) ?? 0]));
-  const give = (lineId: number, wh: number, qty: number) => {
+  const give = (lineId: number, source: number, qty: number) => {
     const row = taken.get(lineId) ?? new Map<number, number>();
-    row.set(wh, round3((row.get(wh) ?? 0) + qty));
+    row.set(source, round3((row.get(source) ?? 0) + qty));
     taken.set(lineId, row);
     need.set(lineId, round3((need.get(lineId) ?? 0) - qty));
   };
@@ -259,7 +318,7 @@ function buildDecisions(
       const held = pool.held.get(line.project_id) ?? 0;
       const take = round3(Math.min(want, held, pool.left));
       if (take <= 0) continue;
-      give(line.indent_item_id, pool.wh, take);
+      give(line.indent_item_id, pool.index, take);
       pool.held.set(line.project_id, round3(held - take));
       pool.left = round3(pool.left - take);
     }
@@ -269,7 +328,7 @@ function buildDecisions(
       const want = need.get(line.indent_item_id) ?? 0;
       const take = round3(Math.min(want, pool.free, pool.left));
       if (take <= 0) continue;
-      give(line.indent_item_id, pool.wh, take);
+      give(line.indent_item_id, pool.index, take);
       pool.free = round3(pool.free - take);
       pool.left = round3(pool.left - take);
     }
@@ -282,7 +341,15 @@ function buildDecisions(
     // lines each 4 and 6 short — a material request for goods that were handed over.
     // Same rule the single-indent screen applies: first row only.
     let first = true;
-    const push = (quantity: number, warehouse: number | null) => {
+    const push = (quantity: number, warehouse: number | null, split?: Split) => {
+      // The brand this row gives (2026-12-13). Unset: nothing is sent and the server
+      // keeps the brand the indent named — exactly what this screen always did.
+      const combo = split?.combo;
+      const brand = picked(combo) ? {
+        brand_id: combo?.brand_id || null, variant_id: combo?.variant_id || null,
+        model_id: combo?.model_id || null, no_brand: !combo?.brand_id && !!combo?.no_brand,
+        substitution_reason: isSubstitute(line, combo) ? (split?.reason?.trim() || null) : null,
+      } : {};
       out.push({
         indent_item_id: line.indent_item_id,
         item_id: item.item_id,
@@ -294,6 +361,7 @@ function buildDecisions(
         warehouse_id: warehouse,
         // The server sets the indent's own project; 0 here is never trusted.
         project_id: 0,
+        ...brand,
       });
       first = false;
     };
@@ -310,9 +378,97 @@ function buildDecisions(
       if (plan.procure) push(0, null);
       continue;
     }
-    for (const [wh, qty] of rows) push(qty, wh);
+    for (const [source, qty] of rows) {
+      const split = plan.splits[source];
+      push(qty, Number(split.wh) || null, split);
+    }
   }
   return out;
+}
+
+/**
+ * Under a shelf row: what the person needs to know about its brand, in a sentence.
+ *
+ * - The row gives the brand each indent asked for, and this point holds none of one of
+ *   them: say so, and offer the brands that ARE here as one-tap choices — the save
+ *   would otherwise refuse it with "only 0 is free".
+ * - The row gives another brand than some indents asked for: ask why (recorded on each
+ *   changed line, and shown to the approver).
+ */
+function BrandRowNotes({ item, split, onPick, onReason }: {
+  item: BatchDemandItem;
+  split: Split;
+  onPick: (combo: CombinationValue) => void;
+  onReason: (reason: string) => void;
+}) {
+  if (!split.wh) return null;
+  if (!picked(split.combo)) {
+    const missing = askedMissingAt(item, split.wh);
+    const here = combosAt(shelfOf(item), split.wh);
+    if (!missing.length || !here.length) return null;
+    return (
+      <div role="note" className="basis-full rounded-xl border border-warn/30 bg-warn-bg/60 px-3 py-2 text-sm">
+        <div className="flex items-start gap-2 text-ink">
+          <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-warn" aria-hidden />
+          <span>
+            No <strong>{missing.map((g) => combinationLabel(g.asked)).join(" or ")}</strong> free
+            at this point for {missing.reduce((n, g) => n + g.lines, 0)} of these indents.
+            Give another brand that is here:
+          </span>
+        </div>
+        <div className="mt-2 flex flex-wrap gap-2 pl-6">
+          {here.map((option) => (
+            <button
+              key={option.id}
+              type="button"
+              onClick={() => onPick({ ...option, combination_any: false })}
+              className="inline-flex min-h-9 items-center gap-1.5 rounded-full border border-line bg-content1 px-3 text-xs font-semibold text-ink-700 transition hover:border-brand/60 hover:text-brand"
+            >
+              {combinationLabel(option)}
+              <span className="font-normal text-muted">
+                {fmt(option.stock_qty ?? 0)} {item.uom_code ?? ""}
+              </span>
+            </button>
+          ))}
+        </div>
+      </div>
+    );
+  }
+  if (!rowChangesBrand(item, split)) return null;
+  const changed = item.demand.filter((line) => isSubstitute(line, split.combo));
+  return (
+    <div className="flex basis-full flex-wrap items-center gap-2 rounded-xl border border-brand/20 bg-brand-050/50 px-3 py-2 text-sm">
+      <span className="text-ink">
+        Giving <strong>{combinationLabel(split.combo)}</strong> to {changed.length}
+        {changed.length === 1 ? " indent" : " indents"} that asked for another brand —
+        recorded as a brand change.
+      </span>
+      <input
+        value={split.reason ?? ""}
+        onChange={(e) => onReason(e.target.value)}
+        maxLength={300}
+        placeholder="Why? e.g. asked brand out of stock, same spec"
+        aria-label="Reason for the brand change"
+        className="h-9 min-w-[14rem] flex-1 rounded-lg border border-line bg-content1 px-3 text-sm outline-none focus:border-brand"
+      />
+    </div>
+  );
+}
+
+/** A line's own brand cell: what it asked for, and what it is getting if different. */
+function LineBrand({ line, plan }: { line: BatchDemandLine; plan: ItemPlan }) {
+  const asked = askedFor(line);
+  const given = plan.splits.find((s) => picked(s.combo) && Number(s.qty) > 0)?.combo;
+  const changing = given && plan.splits.every((s) => !s.wh || picked(s.combo))
+    && isSubstitute(line, given);
+  return (
+    <div className="flex flex-col items-start gap-1">
+      {asked ? <CombinationTag value={asked} /> : <CombinationTag value={{ combination_any: true }} />}
+      {changing && (
+        <span className="text-[11px] font-semibold text-brand">→ {combinationLabel(given)}</span>
+      )}
+    </div>
+  );
 }
 
 function ItemRow({ item, plan, onChange }: {
@@ -385,36 +541,38 @@ function ItemRow({ item, plan, onChange }: {
    *  surplus silently vanished, because the split can never hand out more than each
    *  line asked for. A box that cannot hold a wrong number beats a message saying it
    *  did. */
-  const clampSplit = (index: number, whId: string, typed: string) => {
+  const clampSplit = (index: number, row: Split, typed: string) => {
     const raw = Math.max(0, Number(typed) || 0);
-    const shelf = item.warehouses.find((w) => String(w.warehouse_id) === whId);
     const otherRows = plan.splits.reduce(
       (sum, s, j) => (j === index ? sum : sum + (Number(s.qty) || 0)), 0);
-    const shelfFree = shelf
-      ? shelf.available_qty - plan.splits.reduce(
-        (sum, s, j) => (j !== index && s.wh === whId ? sum + (Number(s.qty) || 0) : sum), 0)
-      : 0;
     return String(round3(Math.max(0, Math.min(
-      raw, shelfFree, item.total_demand - otherRows))));
+      raw, freeOn(row, index), item.total_demand - otherRows))));
   };
 
-  const setSplit = (i: number, patch: Partial<{ wh: string; qty: string }>) =>
+  const setSplit = (i: number, patch: Partial<Split>) =>
     onChange({ ...plan, splits: plan.splits.map((s, j) => (j === i ? { ...s, ...patch } : s)) });
+  /** Point or brand changed: the typed quantity is re-clamped to what the new choice
+   *  holds, so switching to a brand with 4 free cannot leave 20 in the box. */
+  const repoint = (i: number, patch: Partial<Split>) => {
+    const row = { ...plan.splits[i], ...patch };
+    setSplit(i, { ...patch, qty: clampSplit(i, row, row.qty || String(item.total_demand)) });
+  };
   const addSplit = () =>
     onChange({ ...plan, splits: [...plan.splits, { wh: "", qty: "" }] });
   const removeSplit = (i: number) =>
     onChange({ ...plan, splits: plan.splits.filter((_, j) => j !== i) });
 
-  /** What this shelf can still offer, given what the other rungs already claimed. */
-  const freeOn = (whId: string, index: number) => {
-    const shelf = item.warehouses.find((w) => String(w.warehouse_id) === whId);
-    if (!shelf) return 0;
+  /** What this row's point — of this row's brand, when it names one — can still offer,
+   *  given what the other rows already claimed of the same thing. */
+  function freeOn(row: Split, index: number) {
+    if (!row.wh) return 0;
     const claimed = plan.splits.reduce(
-      (sum, s, j) => (j !== index && s.wh === whId ? sum + (Number(s.qty) || 0) : sum), 0);
-    return round3(shelf.available_qty - claimed);
-  };
+      (sum, s, j) => (j !== index && sameRow(s, row) ? sum + (Number(s.qty) || 0) : sum), 0);
+    return round3(Math.max(0, rowFree(item, row) - claimed));
+  }
   const overShelf = plan.splits.some(
-    (s, i) => s.wh && (Number(s.qty) || 0) > freeOn(s.wh, i));
+    (s, i) => s.wh && (Number(s.qty) || 0) > freeOn(s, i));
+  const asked = askedGroups(item);
 
   return (
     <Card className="p-0">
@@ -428,6 +586,21 @@ function ItemRow({ item, plan, onChange }: {
         <div className="min-w-0 flex-1">
           <div className="truncate font-semibold text-ink">{item.item_name ?? "—"}</div>
           <div className="truncate font-mono text-xs text-muted">{item.item_code ?? "—"}</div>
+          {/* What the cycle asked for, by brand (2026-12-13) — the first thing to
+              know before choosing what to give. */}
+          {asked.some((g) => g.asked) && (
+            <div className="mt-1 flex flex-wrap items-center gap-1.5" aria-label="Brands asked for">
+              <span className="text-[11px] font-medium text-muted">Asked:</span>
+              {asked.map((g) => (
+                <span key={combinationKey(g.asked)} className="inline-flex items-center gap-1">
+                  {g.asked
+                    ? <CombinationTag value={g.asked} />
+                    : <CombinationTag value={{ combination_any: true }} />}
+                  <span className="text-[11px] font-semibold text-ink-700">{fmt(g.qty)}</span>
+                </span>
+              ))}
+            </div>
+          )}
         </div>
         <div className="hidden shrink-0 text-right sm:block">
           <div className="text-[11px] uppercase tracking-wide text-muted">Wanted</div>
@@ -474,9 +647,11 @@ function ItemRow({ item, plan, onChange }: {
                     // Moving to a smaller point re-clamps what is already typed, so
                     // switching from a store holding 977 to one holding 1 cannot leave
                     // 977 sitting in the box.
-                    onChange={(e) => setSplit(i, {
+                    // A new point keeps the brand only if that point holds it.
+                    onChange={(e) => repoint(i, {
                       wh: e.target.value,
-                      qty: clampSplit(i, e.target.value, split.qty),
+                      combo: split.combo && freeOf(shelfOf(item), e.target.value, split.combo) > 0
+                        ? split.combo : undefined,
                     })}
                     aria-label={`Source warehouse ${i + 1} for ${item.item_name ?? "item"}`}
                     className="h-11 w-full rounded-lg border border-line bg-content1 px-2 text-sm text-ink"
@@ -495,6 +670,29 @@ function ItemRow({ item, plan, onChange }: {
                     ))}
                   </select>
                 </div>
+                {/* The brand this row gives (2026-12-13) — the same picker, the same
+                    in-stock list and the same rules as the single-indent screen. */}
+                {split.wh && combosAt(shelfOf(item), split.wh).length > 0 && (
+                  <div className="w-64">
+                    {i === 0 && (
+                      <label className="mb-1 block text-[11px] font-semibold uppercase tracking-wide text-muted">
+                        Brand to give
+                      </label>
+                    )}
+                    <CombinationPicker
+                      options={combosAt(shelfOf(item), split.wh)}
+                      value={split.combo ?? { combination_any: true }}
+                      allowAny
+                      anyLabel="As each indent asked"
+                      uom={item.uom_code}
+                      ariaLabel={`Brand to give from source ${i + 1} for ${item.item_name ?? "item"}`}
+                      onChange={(next) => repoint(i, {
+                        combo: next.combination_any ? undefined : next,
+                        reason: next.combination_any ? undefined : split.reason,
+                      })}
+                    />
+                  </div>
+                )}
                 <div className="w-36">
                   {i === 0 && (
                     <label className="mb-1 block text-[11px] font-semibold uppercase tracking-wide text-muted">
@@ -504,10 +702,10 @@ function ItemRow({ item, plan, onChange }: {
                   <Input
                     type="number"
                     min={0}
-                    max={freeOn(split.wh, i)}
+                    max={freeOn(split, i)}
                     data-decimals={item.uom_decimals ?? undefined}
                     value={split.qty}
-                    onChange={(e) => setSplit(i, { qty: clampSplit(i, split.wh, e.target.value) })}
+                    onChange={(e) => setSplit(i, { qty: clampSplit(i, split, e.target.value) })}
                     aria-label={`Quantity from source ${i + 1} for ${item.item_name ?? "item"}`}
                   />
                 </div>
@@ -517,6 +715,12 @@ function ItemRow({ item, plan, onChange }: {
                     <Trash2 size={14} />
                   </Button>
                 )}
+                <BrandRowNotes
+                  item={item}
+                  split={split}
+                  onPick={(combo) => repoint(i, { combo })}
+                  onReason={(reason) => setSplit(i, { reason })}
+                />
               </div>
             ))}
             <Button variant="subtle" onClick={addSplit}>
@@ -595,6 +799,7 @@ function ItemRow({ item, plan, onChange }: {
                   <th className="px-2 py-2 font-medium">Indent</th>
                   <th className="px-2 py-2 font-medium">Raised by</th>
                   <th className="px-2 py-2 font-medium">Point</th>
+                  <th className="px-2 py-2 font-medium">Asked for</th>
                   <th className="px-2 py-2 text-right font-medium">Wants</th>
                   <th className="px-2 py-2 text-right font-medium">Gets</th>
                 </tr>
@@ -621,6 +826,9 @@ function ItemRow({ item, plan, onChange }: {
                             {fmt(line.project_held_qty ?? 0)} held for {line.project_name ?? "this project"}
                           </div>
                         )}
+                      </td>
+                      <td className="px-2 py-2">
+                        <LineBrand line={line} plan={plan} />
                       </td>
                       <td className="px-2 py-2 text-right">{fmt(line.pending_qty)}</td>
                       <td className="px-2 py-2 text-right">

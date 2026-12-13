@@ -1,6 +1,7 @@
 import { useMemo, useRef, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { CombinationTag } from "@/shared/combination";
 import { Chip } from "@heroui/react";
 import { ArrowLeft, Check, X } from "lucide-react";
 import { Button, Can, Card, PageHeader, StatusPill } from "@/shared/components";
@@ -300,7 +301,18 @@ export function AllocationCycleApprovalPage() {
                       )}
                     </td>
                     <td className="px-2 py-2">{i === 0 ? (alloc.requested_by_name ?? "—") : ""}</td>
-                    <td className="px-2 py-2">{line.item_name ?? line.item_code ?? "—"}</td>
+                    <td className="px-2 py-2">
+                      <div>{line.item_name ?? line.item_code ?? "—"}</div>
+                      {/* The brand given, and a brand change said out loud (2026-12-13):
+                          signing a whole cycle must not sign a change nobody saw. */}
+                      <CombinationTag value={line} className="mt-1" />
+                      {line.substituted_from && (
+                        <div className="mt-1 inline-flex flex-wrap items-center gap-1 rounded-md bg-warn-bg px-2 py-0.5 text-[11px] font-semibold text-warn">
+                          Brand changed · asked for {line.substituted_from}
+                          {line.substitution_reason ? ` — ${line.substitution_reason}` : ""}
+                        </div>
+                      )}
+                    </td>
                     <td className="px-2 py-2 text-muted">{line.warehouse_name ?? "—"}</td>
                     <td className="px-2 py-2 text-right font-semibold">
                       {fmt(line.quantity)} {line.uom_code ?? ""}

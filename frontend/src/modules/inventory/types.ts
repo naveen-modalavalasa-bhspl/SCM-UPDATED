@@ -1,4 +1,4 @@
-import type { CombinationValue } from "@/shared/combination";
+import type { Combination, CombinationValue } from "@/shared/combination";
 export interface InventoryOverview {
   module: string;
   status: string;
@@ -743,6 +743,10 @@ export interface AllocationDecision {
   brand_id?: number | null;
   variant_id?: number | null;
   model_id?: number | null;
+  /** Give stock booked in before brands were recorded — untagged rows only. */
+  no_brand?: boolean;
+  /** Why another brand than the indent asked for. Recorded on the allocation. */
+  substitution_reason?: string | null;
 }
 
 /** Outcome of allocating a whole cycle at once. `failed` names the indents that moved
@@ -800,6 +804,12 @@ export interface AllocationApprovalBatch {
       item_id: number; item_code?: string | null; item_name?: string | null;
       uom_code?: string | null; quantity: number;
       warehouse_id?: number | null; warehouse_name?: string | null;
+      /** The brand given, and — if not the one asked for — what was (2026-12-13). */
+      brand_id?: number | null; brand_name?: string | null;
+      variant_id?: number | null; variant_name?: string | null;
+      model_id?: number | null; model_name?: string | null;
+      no_brand?: boolean | null; combination_any?: boolean | null;
+      substituted_from?: string | null; substitution_reason?: string | null;
     }[];
   }[];
 }
@@ -1263,7 +1273,9 @@ export interface PositionSearchHit {
 }
 
 /** One indent's claim on an item inside the consolidated view. */
-export interface BatchDemandLine {
+export interface BatchDemandLine extends Combination {
+  /** The indent asked for no particular brand (2026-12-13). */
+  combination_any?: boolean | null;
   indent_id: number;
   indent_no: string;
   indent_item_id: number;
@@ -1314,6 +1326,9 @@ export interface BatchDemandItem {
     warehouse_type?: string | null;
     /** Of `available_qty`, how much is held for a project with demand in this row. */
     held_qty?: number;
+    /** Free per brand / variant / model here (2026-12-13) — what a row may give of a
+     *  brand, net of allocations still in approval. "No brand" is its own entry. */
+    combinations?: (Combination & { available_qty: number })[];
   }[];
   /** Lots held for a project, per point — not in the free figures from the server. */
   project_holds?: {

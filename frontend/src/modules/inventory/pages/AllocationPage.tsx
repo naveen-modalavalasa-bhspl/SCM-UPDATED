@@ -7,6 +7,9 @@ import { createAllocation, createMaterialRequest, getAllocationProposal } from "
 // A LIP or an MDP is a distribution rung, never the default shelf — see
 // warehouseTiers.ts.
 import { isChainPoint, orderPoints } from "../warehouseTiers";
+import {
+  askedFor, brandNetwork, combosAt, isSubstitute, named, noBrandFree, otherBrandsFree, picked,
+} from "../allocationBrand";
 import { ClaimsPanel } from "../components/ClaimsPanel";
 import { LoadingRows } from "../components/PageStates";
 import { alerts } from "@/modules/alerts";
@@ -15,7 +18,7 @@ import type { AllocationDecision, AllocationProposalLine } from "../types";
 import { TONE_SUBMIT } from "@/shared/components/tones";
 import { TONE_MINT } from "@/shared/components/tones";
 import {
-  CombinationPicker, CombinationTag, combinationKey, combinationLabel, inStockOptions,
+  CombinationPicker, CombinationTag, combinationKey, combinationLabel,
   type CombinationValue,
 } from "@/shared/combination";
 
@@ -23,57 +26,9 @@ import {
  *  line also says which brand / variant / model the row gives (2026-10-23). */
 type Split = { qty: string; wh: string; combo?: CombinationValue; reason?: string };
 
-/** A line whose indent named its combination. The desk may still give ANOTHER brand
- *  in stock (2026-10-24) — recorded on the allocation as a brand change. */
-const named = (line: AllocationProposalLine) => !!line.brand_id;
-
-/** The combination the indent asked for, as a picker value. */
-const askedFor = (line: AllocationProposalLine): CombinationValue | undefined => named(line) ? {
-  brand_id: line.brand_id, variant_id: line.variant_id || null, model_id: line.model_id || null,
-  brand_name: line.brand_name ?? null, variant_name: line.variant_name ?? null,
-  model_name: line.model_name ?? null, combination_any: false,
-} : undefined;
-
-/** Does this row give another brand than the indent named? */
-const isSubstitute = (line: AllocationProposalLine, combo?: CombinationValue) =>
-  named(line) && !!(combo?.brand_id || combo?.no_brand)
-  && combinationKey(combo) !== combinationKey(askedFor(line));
-
-/** A pick that names something — a brand, or stock with no brand recorded. */
-const picked = (combo?: CombinationValue) => !!(combo?.brand_id || combo?.no_brand);
-
-/** Other brands of a named line, free at any point — "Other brands in stock". */
-const otherBrandsFree = (line: AllocationProposalLine) => !named(line) ? 0
-  : line.warehouses.flatMap((w) => w.combinations ?? [])
-      .filter((c) => !c.no_brand && combinationKey(c) !== combinationKey(askedFor(line)))
-      .reduce((sum, c) => sum + c.available_qty, 0);
-
-/** Free stock with NO brand recorded, at any point (2026-10-24) — booked in before
- *  brands were, so it can serve any line, recorded as a brand change. */
-const noBrandFree = (line: AllocationProposalLine) =>
-  line.warehouses.flatMap((w) => w.combinations ?? [])
-    .filter((c) => c.no_brand).reduce((sum, c) => sum + c.available_qty, 0);
-
-/** What a point holds of each combination, as picker options with quantities. */
-const combosAt = (line: AllocationProposalLine, wh: string) => inStockOptions(
-  line.item_id,
-  (line.warehouses.find((w) => String(w.warehouse_id) === wh)?.combinations ?? [])
-    .map((c) => ({ ...c, qty: c.available_qty })));
-
-/** Free stock of ONE combination at every point that holds it, most first — the
- *  answer to "if I give this brand, where can it come from?". */
-const brandNetwork = (line: AllocationProposalLine, combo?: CombinationValue) => {
-  if (!picked(combo)) return [];
-  const key = combinationKey(combo);
-  return orderPoints(line.warehouses)
-    .map((w) => ({
-      warehouse: w,
-      qty: (w.combinations ?? []).filter((c) => combinationKey(c) === key)
-        .reduce((sum, c) => sum + c.available_qty, 0),
-    }))
-    .filter((row) => row.qty > 0)
-    .sort((a, b) => b.qty - a.qty);
-};
+// Which brand a row gives: the rules both allocation screens share (2026-12-13).
+// `named`, `askedFor`, `isSubstitute`, `picked`, `otherBrandsFree`, `noBrandFree`,
+// `combosAt`, `brandNetwork` — see `../allocationBrand.ts`.
 
 /** The rung a point sits on, in the words the floor uses. */
 const tierWord = (type?: string | null) => {

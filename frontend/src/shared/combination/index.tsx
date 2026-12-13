@@ -159,11 +159,15 @@ export function pickCombination(option: CombinationOption | null, any = false): 
  * with no combinations draws nothing at all. `locked` shows the carried value only.
  */
 export function CombinationPicker({ options, value, onChange, allowAny = false,
+                                    anyLabel = "Any brand",
                                     locked = false, uom, invalid = false, ariaLabel }: {
   options: CombinationOption[] | undefined;
   value: CombinationValue | null | undefined;
   onChange: (next: CombinationValue) => void;
   allowAny?: boolean;
+  /** What the "Any" choice means on this document — "As each indent asked" on an
+   *  allocation, where it leaves every line on the brand its indent named. */
+  anyLabel?: string;
   locked?: boolean;
   uom?: string | null;
   invalid?: boolean;
@@ -171,7 +175,7 @@ export function CombinationPicker({ options, value, onChange, allowAny = false,
 }) {
   if (locked) {
     if (value?.combination_any) {
-      return <span className="text-xs font-semibold text-muted">Any brand</span>;
+      return <span className="text-xs font-semibold text-muted">{anyLabel}</span>;
     }
     return <CombinationTag value={value} />;
   }
@@ -184,7 +188,7 @@ export function CombinationPicker({ options, value, onChange, allowAny = false,
         && (o.variant_id || 0) === (value.variant_id || 0)
         && (o.model_id || 0) === (value.model_id || 0))?.id ?? "") : "";
   const items = [
-    ...(allowAny ? [{ value: ANY, label: "Any brand" }] : []),
+    ...(allowAny ? [{ value: ANY, label: anyLabel }] : []),
     ...options.map((o) => ({
       value: String(o.id),
       label: o.stock_qty != null
