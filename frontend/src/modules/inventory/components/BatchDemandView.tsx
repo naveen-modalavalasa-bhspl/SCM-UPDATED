@@ -3,6 +3,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Chip } from "@heroui/react";
 import { AlertTriangle, ChevronDown, ChevronRight, Plus, Send, Trash2 } from "lucide-react";
 import { Button, Can, Card, Input } from "@/shared/components";
+import { useAuth } from "@/shared/auth/AuthContext";
 import { LoadingRows } from "./PageStates";
 import { splitQuantity } from "@/shared/quantity";
 import { createAllocationsBatch, getBatchDemand } from "../api";
@@ -401,11 +402,13 @@ function BrandRowNotes({ item, split, onPick, onReason }: {
   onPick: (combo: CombinationValue) => void;
   onReason: (reason: string) => void;
 }) {
+  const { can } = useAuth();
   if (!split.wh) return null;
   if (!picked(split.combo)) {
     const missing = askedMissingAt(item, split.wh);
     const here = combosAt(shelfOf(item), split.wh);
     if (!missing.length || !here.length) return null;
+    const mayChange = can("allocation.change_brand");
     return (
       <div role="note" className="basis-full rounded-xl border border-warn/30 bg-warn-bg/60 px-3 py-2 text-sm">
         <div className="flex items-start gap-2 text-ink">
@@ -413,10 +416,13 @@ function BrandRowNotes({ item, split, onPick, onReason }: {
           <span>
             No <strong>{missing.map((g) => combinationLabel(g.asked)).join(" or ")}</strong> free
             at this point for {missing.reduce((n, g) => n + g.lines, 0)} of these indents.
-            Give another brand that is here:
+            {mayChange
+              ? " Give another brand that is here:"
+              : ` ${here.map((o) => combinationLabel(o)).join(", ")} is here — giving it needs
+                 someone whose role may change brands when allocating.`}
           </span>
         </div>
-        <div className="mt-2 flex flex-wrap gap-2 pl-6">
+        {mayChange && <div className="mt-2 flex flex-wrap gap-2 pl-6">
           {here.map((option) => (
             <button
               key={option.id}
@@ -430,7 +436,7 @@ function BrandRowNotes({ item, split, onPick, onReason }: {
               </span>
             </button>
           ))}
-        </div>
+        </div>}
       </div>
     );
   }
@@ -680,6 +686,7 @@ function ItemRow({ item, plan, onChange }: {
                       </label>
                     )}
                     <CombinationPicker
+                      permission="allocation.change_brand"
                       options={combosAt(shelfOf(item), split.wh)}
                       value={split.combo ?? { combination_any: true }}
                       allowAny

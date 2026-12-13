@@ -69,6 +69,7 @@ export function LinePicker({
   hideAddLine = false,
   vendorsByItem,
   showPacking = false,
+  brandPermission,
 }: {
   lines: DraftLine[];
   onChange: (lines: DraftLine[]) => void;
@@ -94,6 +95,8 @@ export function LinePicker({
   /** Ask how each line is to be packed: hierarchy, level and how many. The quantity
    *  is then set by the packs. Only the purchase order asks this. */
   showPacking?: boolean;
+  /** Which document's brand permission governs the picker (2026-12-13). */
+  brandPermission?: string;
 }) {
   const toast = useToast();
 
@@ -309,6 +312,7 @@ export function LinePicker({
                   options={combosOf(line.item_id)}
                   value={line.combo}
                   locked={disabled}
+                  permission={brandPermission}
                   invalid={lines.some((other) => other !== line && other.item_id === line.item_id
                                                  && lineKey(other) === lineKey(line))}
                   ariaLabel={`Brand, variant and model for line ${index + 1}`}

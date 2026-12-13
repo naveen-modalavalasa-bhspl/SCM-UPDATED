@@ -56,6 +56,7 @@ from app.shared.masters import packs
 from app.shared.masters.packs import pack_options
 from app.shared.packing import base_of as base_of_packs
 from app.platform.rbac import permissions as perms
+from app.platform.rbac import brand_policy
 from app.platform.rbac.service import get_user_permissions
 from app.platform.settings.service import (
     get_company_letterhead, get_setting, write_audit,
@@ -577,7 +578,8 @@ async def create_po_from_indent(db: AsyncSession, indent_id: int, data: POCreate
             item_code=item.code, item_name=item.name, uom_code=item.uom_code,
             quantity=_d(line.quantity), rate=_d(line.rate),
             tax_percent=_d(line.tax_percent), amount=amount,
-            **await _po_line_combination(db, item, line, line.indent_item_id),
+            **await _po_line_combination(db, item, line, line.indent_item_id,
+                                         gate=(user, perms.BRAND_CHANGE_PO)),
         )
         db.add(po_line)
         await po_packing.stamp_line(db, po_line, hierarchy_id=line.pack_hierarchy_id,
@@ -705,7 +707,8 @@ async def create_po(db: AsyncSession, data: POCreate, user) -> PurchaseOrder:
             po_id=po.id, item_id=item.id, item_code=item.code, item_name=item.name,
             uom_code=item.uom_code, quantity=_d(line.quantity), rate=_d(line.rate),
             tax_percent=_d(line.tax_percent), amount=amount,
-            **await _po_line_combination(db, item, line, None),
+            **await _po_line_combination(db, item, line, None,
+                                         gate=(user, perms.BRAND_CHANGE_PO)),
         )
         db.add(po_line)
         await po_packing.stamp_line(db, po_line, hierarchy_id=line.pack_hierarchy_id,
@@ -1700,7 +1703,8 @@ async def _rewrite_po(db: AsyncSession, po: PurchaseOrder, data, user,
             existing.tax_percent = _d(incoming.tax_percent)
             existing.amount = amount
             for key, value in (await _po_line_combination(
-                    db, item, incoming, existing.indent_item_id, keep=existing)).items():
+                    db, item, incoming, existing.indent_item_id, keep=existing,
+                    gate=(user, perms.BRAND_CHANGE_PO))).items():
                 setattr(existing, key, value)
         else:
             db.add(POItem(
@@ -1708,7 +1712,8 @@ async def _rewrite_po(db: AsyncSession, po: PurchaseOrder, data, user,
                 item_name=item.name, uom_code=item.uom_code,
                 quantity=_d(incoming.quantity), rate=_d(incoming.rate),
                 tax_percent=_d(incoming.tax_percent), amount=amount,
-                **await _po_line_combination(db, item, incoming, None),
+                **await _po_line_combination(db, item, incoming, None,
+                                             gate=(user, perms.BRAND_CHANGE_PO)),
             ))
     for line in list(po.items):
         if line.id not in kept:
@@ -1862,15 +1867,27 @@ async def _vendor_has_dispatched(db: AsyncSession, po_id: int) -> str | None:
 
 
 async def _po_line_combination(db: AsyncSession, item, line, indent_item_id,
-                               *, keep=None) -> dict:
+                               *, keep=None, was=None, gate: tuple | None = None) -> dict:
     """Which brand / variant / model a PO line buys (2026-10-23).
 
     The buyer's pick, checked against the item's ON combinations — a buyer may change
     what the indent asked for (an alternative brand). Nothing picked: the line it was
     already (an edit), else the indent line's own, else none. An indent that said
     "Any" leaves the PO line without one until the buyer picks.
+
+    `gate` is `(user, permission code)` from a door where a PERSON picks — a form or
+    an edit (2026-12-13). A pick other than what the line carried (`keep`, else `was`,
+    else the indent line's) then needs that document's brand code. System doors —
+    drawn from material requests, from a quotation — pass none: nobody picked.
     """
     if getattr(line, "brand_id", None):
+        if gate is not None:
+            carried = keep if keep is not None else was
+            if carried is None and indent_item_id:
+                carried = await db.get(IndentItem, indent_item_id)
+            await brand_policy.assert_brand_allowed(
+                db, gate[0], code=gate[1], carried=carried, chosen=line,
+                label=item.name or item.code or "A line")
         return await combinations.resolve(db, item.id, line, label=item.code)
     if keep is not None:
         return combinations.carry(keep)
@@ -2043,7 +2060,8 @@ async def amend_po(db: AsyncSession, po_id: int, data, user) -> PurchaseOrder:
                 existing.tax_percent = _d(incoming.tax_percent)
                 existing.amount = amount
                 for key, value in (await _po_line_combination(
-                        db, item, incoming, existing.indent_item_id, keep=existing)).items():
+                        db, item, incoming, existing.indent_item_id, keep=existing,
+                        gate=(user, perms.BRAND_CHANGE_PO))).items():
                     setattr(existing, key, value)
                 await po_packing.stamp_line(
                     db, existing, hierarchy_id=incoming.pack_hierarchy_id,
@@ -2054,7 +2072,8 @@ async def amend_po(db: AsyncSession, po_id: int, data, user) -> PurchaseOrder:
                     item_name=item.name, uom_code=item.uom_code,
                     quantity=_d(incoming.quantity), rate=_d(incoming.rate),
                     tax_percent=_d(incoming.tax_percent), amount=amount,
-                    **await _po_line_combination(db, item, incoming, None),
+                    **await _po_line_combination(db, item, incoming, None,
+                                                 gate=(user, perms.BRAND_CHANGE_PO)),
                 )
                 db.add(po_line)
                 await po_packing.stamp_line(
@@ -2833,7 +2852,8 @@ async def create_requisition(db: AsyncSession, data: ReqCreate, user) -> Requisi
     db.add(req)
     await db.flush()
     await _write_requisition_lines(db, req, data.lines,
-                                   default_date=data.required_date)
+                                   default_date=data.required_date,
+                                   gate=(user, perms.BRAND_CHANGE_REQUISITION))
     await db.commit()
     return await get_requisition(db, req.id)
 
@@ -3199,7 +3219,8 @@ def _req_line_key(item_id, combo: dict) -> tuple:
 
 async def _write_requisition_lines(db: AsyncSession, req: Requisition, lines,
                                    default_date=None, *, ceilings: dict | None = None,
-                                   lock: bool = False) -> None:
+                                   lock: bool = False, gate: tuple | None = None,
+                                   previous: dict | None = None) -> None:
     """`default_date` is the header's "needed by", applied to every line that does not
     name its own. The date was being asked per line, which meant typing one date forty
     times to say something true of the whole document.
@@ -3225,8 +3246,11 @@ async def _write_requisition_lines(db: AsyncSession, req: Requisition, lines,
         item = await _item_snapshot(db, line.item_id)
         if item is None:
             raise ValidationError(f"Item {line.item_id} does not exist")
+        # `gate`: a buyer typing the requisition (2026-12-13). `previous`: the item's
+        # line before this edit, so keeping somebody else's pick is not a change.
         combo = await _po_line_combination(
-            db, item, line, getattr(line, "indent_item_id", None))
+            db, item, line, getattr(line, "indent_item_id", None),
+            was=(previous or {}).get(line.item_id), gate=gate)
         key = (line.item_id, combo["brand_id"], combo["variant_id"], combo["model_id"])
         if key in seen_items:
             raise ValidationError(
@@ -3438,6 +3462,9 @@ async def update_requisition(db: AsyncSession, req_id: int, data: ReqCreate,
                       _d(line.quantity), line.requested_quantity,
                       " · ".join(x for x in (line.brand_name, line.variant_name, line.model_name) if x) or None)
                 for key, line in before.items()}
+    # Each item's brand before this edit, as values (the rows are deleted next): keeping
+    # a brand somebody else picked is not changing it (2026-12-13).
+    previous = {line.item_id: combinations.carry(line) for line in req.items}
     for line in list(req.items):
         await db.delete(line)
     await db.flush()
@@ -3461,7 +3488,9 @@ async def update_requisition(db: AsyncSession, req_id: int, data: ReqCreate,
     req.priority = data.priority
     req.remarks = data.remarks
     await _write_requisition_lines(db, req, data.lines,
-                                   default_date=data.required_date, ceilings=ceilings)
+                                   default_date=data.required_date, ceilings=ceilings,
+                                   gate=(user, perms.BRAND_CHANGE_REQUISITION),
+                                   previous=previous)
     await db.flush()
     await _record_req_changes(db, req, snapshot, user)
     await db.commit()
@@ -3773,14 +3802,15 @@ async def create_rfq(db: AsyncSession, data: RFQCreate, user) -> RFQ:
     rfq.rfq_no = await next_number(db, DocType.RFQ.value, **org_scope.number_args(rfq))
     db.add(rfq)
     await db.flush()
-    await _write_rfq_lines(db, rfq, data.lines)
+    await _write_rfq_lines(db, rfq, data.lines, gate=(user, perms.BRAND_CHANGE_RFQ))
     await _set_rfq_vendors(
         db, rfq, data.vendor_ids, data.vendor_allocations or None)
     await db.commit()
     return await get_rfq(db, rfq.id)
 
 
-async def _write_rfq_lines(db: AsyncSession, rfq: RFQ, lines) -> None:
+async def _write_rfq_lines(db: AsyncSession, rfq: RFQ, lines, *, gate: tuple | None = None,
+                           previous: dict | None = None) -> None:
     for index, line in enumerate(lines, start=1):
         item = await _item_snapshot(db, line.item_id)
         if item is None:
@@ -3792,7 +3822,8 @@ async def _write_rfq_lines(db: AsyncSession, rfq: RFQ, lines) -> None:
             uom_code=line.uom_code or getattr(item, "uom_code", None),
             quantity=_d(line.quantity), required_date=line.required_date,
             **await _po_line_combination(
-                db, item, line, getattr(line, "indent_item_id", None)),
+                db, item, line, getattr(line, "indent_item_id", None),
+                was=(previous or {}).get(line.item_id), gate=gate),
         ))
     rfq.total_items = len(lines)
 
@@ -4212,7 +4243,9 @@ async def update_rfq(db: AsyncSession, rfq_id: int, data: RFQUpdate, user) -> RF
         for line in list(rfq.items):
             await db.delete(line)
         await db.flush()
-        await _write_rfq_lines(db, rfq, data.lines)
+        await _write_rfq_lines(db, rfq, data.lines, gate=(user, perms.BRAND_CHANGE_RFQ),
+                               previous={line.item_id: combinations.carry(line)
+                                         for line in rfq.items})
     if data.vendor_allocations is not None:
         await _set_rfq_vendors(
             db, rfq, data.vendor_ids or [], data.vendor_allocations)
@@ -5020,6 +5053,11 @@ async def propose_quote_change(db: AsyncSession, quotation_id: int,
         # item's ON combinations — the supplier may take it, or counter it.
         if incoming.brand_id:
             line = by_id[incoming.quotation_item_id]
+            # Asking for another brand than the one quoted is a buyer's brand change
+            # (2026-12-13): `rfq.change_brand`.
+            await brand_policy.assert_brand_allowed(
+                db, user, code=perms.BRAND_CHANGE_RFQ, carried=line, chosen=incoming,
+                label=line.item_name or line.item_code or "A line")
             proposed_combo[incoming.quotation_item_id] = await combinations.resolve(
                 db, line.item_id, incoming, label=line.item_code or line.item_name or "")
 
@@ -5159,9 +5197,20 @@ async def accept_quote_change(db: AsyncSession, vendor_id: int, cr_id: int,
         parsed_counter = [c.model_dump() if hasattr(c, "model_dump") else dict(c) for c in counter_lines]
         by_id = {line.id: line for line in quote.items}
         # The supplier may answer with another brand again (2026-10-26).
+        buyer_asked = {p.get("quotation_item_id"): p for p in (cr.proposed_lines or [])}
         for item_data in parsed_counter:
             line = by_id.get(item_data.get("quotation_item_id"))
             if line is not None and item_data.get("brand_id"):
+                # A brand neither quoted nor asked for by the buyer's change request is
+                # the supplier changing it — allowed unless switched off (2026-12-13).
+                asked = buyer_asked.get(line.id) or {}
+                buyer_pick = {"brand_id": asked.get("proposed_brand_id"),
+                              "variant_id": asked.get("proposed_variant_id"),
+                              "model_id": asked.get("proposed_model_id")}
+                if brand_policy.combo_of(item_data) != brand_policy.combo_of(buyer_pick):
+                    await brand_policy.assert_supplier_brand(
+                        db, carried=line, chosen=item_data,
+                        label=line.item_name or line.item_code or "A line")
                 item_data.update(_proposed_combo_fields(await combinations.resolve(
                     db, line.item_id, item_data,
                     label=line.item_code or line.item_name or "")))
@@ -6527,6 +6576,9 @@ async def vendor_submit_quotation(db: AsyncSession, vendor_id: int, rfq_id: int,
         # The supplier may offer another brand / variant / model of the item
         # (2026-10-23) — checked against the item's ON combinations.
         if getattr(incoming, "brand_id", None):
+            # Unless the company has switched suppliers' brand changes off (2026-12-13).
+            await brand_policy.assert_supplier_brand(
+                db, carried=line, chosen=incoming, label=label)
             for key, value in (await combinations.resolve(
                     db, line.item_id, incoming, label=label)).items():
                 setattr(line, key, value)
@@ -7058,6 +7110,15 @@ async def vendor_get_despatch_note(db: AsyncSession, vendor_id: int,
     return note
 
 
+async def _despatched_brand(db: AsyncSession, po_line, line) -> dict:
+    """The brand a supplier says they are sending — another than ordered only while
+    the company accepts that from suppliers (2026-12-13)."""
+    await brand_policy.assert_supplier_brand(
+        db, carried=po_line, chosen=line, label=po_line.item_name or po_line.item_code or "A line")
+    return await combinations.resolve(db, po_line.item_id, line,
+                                      label=po_line.item_code or "A line")
+
+
 async def vendor_save_despatch_note(db: AsyncSession, vendor_id: int, po_id: int,
                                     data: DespatchNoteIn,
                                     note_id: int | None = None) -> DespatchNote:
@@ -7199,8 +7260,7 @@ async def vendor_save_despatch_note(db: AsyncSession, vendor_id: int, po_id: int
             # What was ordered, unless the supplier says they are sending another
             # brand / variant / model of the item (2026-10-23) — checked against the
             # item's ON combinations; the receipt then books what actually came.
-            **(await combinations.resolve(db, po_line.item_id, line,
-                                          label=po_line.item_code or "A line")
+            **(await _despatched_brand(db, po_line, line)
                if getattr(line, "brand_id", None) else combinations.carry(po_line)),
         )
         # How it is packed; a hierarchy other than the order's goes to the buyer.

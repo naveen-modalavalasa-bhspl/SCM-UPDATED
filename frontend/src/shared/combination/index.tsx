@@ -1,7 +1,8 @@
 import { useQuery } from "@tanstack/react-query";
-import { Layers, Tag } from "lucide-react";
+import { Layers, Lock, Tag } from "lucide-react";
 import { api } from "@/shared/api/client";
 import { Select } from "@/shared/components";
+import { useAuth } from "@/shared/auth/AuthContext";
 
 /**
  * An item's COMBINATION — brand · variant · model (2026-10-23).
@@ -158,8 +159,20 @@ export function pickCombination(option: CombinationOption | null, any = false): 
  * each option then carries its `stock_qty`). `allowAny` adds "Any" first. An item
  * with no combinations draws nothing at all. `locked` shows the carried value only.
  */
+/** What each brand permission lets a person do, for the locked picker's hint. */
+const BRAND_RIGHT: Record<string, string> = {
+  "indent.pick_brand": "pick a brand on an indent",
+  "allocation.change_brand": "give another brand when allocating",
+  "requisition.change_brand": "change the brand on a requisition",
+  "rfq.change_brand": "change the brand on an RFQ",
+  "po.change_brand": "change the brand on a purchase order",
+  "receipt.change_brand": "receive another brand than ordered",
+  "issue.change_brand": "issue another brand",
+  "return.change_brand": "return another brand",
+};
+
 export function CombinationPicker({ options, value, onChange, allowAny = false,
-                                    anyLabel = "Any brand",
+                                    anyLabel = "Any brand", permission,
                                     locked = false, uom, invalid = false, ariaLabel }: {
   options: CombinationOption[] | undefined;
   value: CombinationValue | null | undefined;
@@ -168,16 +181,33 @@ export function CombinationPicker({ options, value, onChange, allowAny = false,
   /** What the "Any" choice means on this document — "As each indent asked" on an
    *  allocation, where it leaves every line on the brand its indent named. */
   anyLabel?: string;
+  /** The document's brand permission (2026-12-13), e.g. `po.change_brand`. Without it
+   *  the picker shows the brand the line carries, locked, and says why — the server
+   *  refuses the change either way (`platform/rbac/brand_policy.py`). */
+  permission?: string;
   locked?: boolean;
   uom?: string | null;
   invalid?: boolean;
   ariaLabel?: string;
 }) {
-  if (locked) {
-    if (value?.combination_any) {
-      return <span className="text-xs font-semibold text-muted">{anyLabel}</span>;
-    }
-    return <CombinationTag value={value} />;
+  const { can } = useAuth();
+  const barred = !!permission && !can(permission);
+  if (locked || barred) {
+    const shown = value?.combination_any || !value?.brand_id && !value?.no_brand
+      ? <span className="text-xs font-semibold text-muted">{anyLabel}</span>
+      : <CombinationTag value={value} />;
+    if (!barred) return shown;
+    return (
+      <span
+        className="inline-flex min-h-9 items-center gap-1.5"
+        title={`Your role may not ${BRAND_RIGHT[permission!] ?? "change the brand here"}. `
+          + "An admin can allow it on Settings › Roles."}
+        aria-label={`Brand fixed: ${combinationLabel(value) || anyLabel}. Your role may not change it.`}
+      >
+        <Lock className="h-3.5 w-3.5 shrink-0 text-muted" aria-hidden />
+        {shown}
+      </span>
+    );
   }
   if (!options?.length) return null;
   const current = value?.combination_any ? ANY

@@ -92,6 +92,17 @@ class LogisticsSettings(BaseModel):
     send_third_party_to_vendor: bool = False
 
 
+class ProcurementSettings(BaseModel):
+    """Company-wide choices for buying (2026-12-13).
+
+    `supplier_may_change_brand`: may a supplier quote, counter or despatch another
+    brand than the buyer asked for? Suppliers have no roles, so this one switch is
+    their brand permission (`platform/rbac/brand_policy.py`). On by default — what
+    suppliers could always do; the buyer still sees every change flagged.
+    """
+    supplier_may_change_brand: bool = True
+
+
 class SecuritySettings(BaseModel):
     """How long a one-time code stays good for.
 
@@ -170,6 +181,7 @@ class SettingsOut(BaseModel):
     fallback: FallbackSettings = Field(default_factory=FallbackSettings)
     warehouse: WarehouseSettings = Field(default_factory=WarehouseSettings)
     logistics: LogisticsSettings = Field(default_factory=LogisticsSettings)
+    procurement: ProcurementSettings = Field(default_factory=ProcurementSettings)
     security: SecuritySettings = Field(default_factory=SecuritySettings)
     # `codes` is deliberately NOT here. It has its own endpoints and its own
     # permission, so editing the company address cannot re-shape every asset code.

@@ -463,7 +463,8 @@ export function RFQFormPage() {
             <span aria-hidden="true" className="ml-0.5 text-danger">*</span>
             <span className="sr-only"> (required)</span>
           </h2>
-          <LinePicker lines={lines} onChange={setLines} vendorsByItem={vendorsByItem} />
+          <LinePicker lines={lines} onChange={setLines} vendorsByItem={vendorsByItem}
+                      brandPermission="rfq.change_brand" />
         </div>
 
         <div>

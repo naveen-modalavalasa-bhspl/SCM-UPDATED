@@ -165,7 +165,8 @@ export function POCorrectionForm({ po, onSaved, onCancel, mode = "correction" }:
 
         <div className="rounded-xl bg-white p-3 ring-1 ring-indigo-100">
           <h3 className="mb-3 text-sm font-semibold text-ink">What is being ordered</h3>
-          <LinePicker lines={lines} onChange={setLines} showRate showTax showDate={false} />
+          <LinePicker lines={lines} onChange={setLines} showRate showTax showDate={false}
+                      brandPermission="po.change_brand" />
         </div>
 
         <div className="rounded-xl bg-white p-3 ring-1 ring-indigo-100">

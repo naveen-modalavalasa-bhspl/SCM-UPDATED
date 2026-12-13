@@ -269,6 +269,7 @@ export function QuoteChangeRequestModal({ quote, onClose }: {
                                 <span className="normal-case">Quoted: <b className={d.item.brand_changed ? "text-warn" : "text-ink"}>{combinationLabel(d.item) || "—"}</b></span>
                               </div>
                               <CombinationPicker
+                                permission="rfq.change_brand"
                                 options={comboOptions.data?.[String(d.item.item_id)]}
                                 value={d.combo}
                                 ariaLabel={`Brand to ask for on ${d.item.item_name ?? "this line"}`}

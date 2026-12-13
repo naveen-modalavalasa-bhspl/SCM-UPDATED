@@ -533,6 +533,7 @@ function ItemRow(props: ItemProps) {
               {comboChoices.length > 0 && !locked ? (
                 <div className="mt-2">
                   <CombinationPicker
+                    permission="issue.change_brand"
                     options={comboChoices}
                     value={firstLine}
                     ariaLabel={`Brand, variant and model for ${group.itemCode ?? "this item"}`}

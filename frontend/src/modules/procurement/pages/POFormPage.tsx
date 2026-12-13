@@ -303,7 +303,7 @@ export function POFormPage() {
         <div>
           <h2 className="mb-3 text-sm font-semibold text-ink">What is being ordered</h2>
           <LinePicker lines={lines} onChange={setLines} showRate showTax showDate={false}
-                      showPacking />
+                      showPacking brandPermission="po.change_brand" />
         </div>
 
         {/* Project, remarks, addresses, terms and the document money — the same block

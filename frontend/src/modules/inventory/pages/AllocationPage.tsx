@@ -512,6 +512,7 @@ export function AllocationPage() {
                         {line.warehouses.some((w) => combosAt(line, String(w.warehouse_id)).length) && (
                           <Field label={i === 0 ? "Brand · variant · model" : ""}>
                             <CombinationPicker
+                              permission="allocation.change_brand"
                               options={combosAt(line, s.wh)}
                               value={s.combo}
                               uom={line.uom_code}

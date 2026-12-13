@@ -47,6 +47,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.exceptions import ConflictError, NotFoundError, ValidationError
 from app.core.pagination import PageParams, paginate
 from app.platform.rbac import permissions as perms
+from app.platform.rbac import brand_policy
 from app.platform.rbac.service import get_user_permissions
 from app.shared.scope import scope_condition
 from app.modules.inventory import allocation, locations
@@ -1837,7 +1838,7 @@ async def history(db: AsyncSession, return_id: int) -> list[dict]:
 # ---------------------------------------------------------------------------
 
 async def _apply_lines(db: AsyncSession, doc: StockTransferOrder, lines,
-                       source_id: int) -> None:
+                       source_id: int, user=None) -> None:
     """Replaces the lines, validating each against what is on the shelf.
 
     Quantities are checked here and again at submit, because a draft can sit for a day
@@ -1870,9 +1871,16 @@ async def _apply_lines(db: AsyncSession, doc: StockTransferOrder, lines,
                 f"{item.uom_code or ''}".rstrip() +
                 f", so {quantity} cannot be returned.")
 
+    # Each item's brand before this save, as values: keeping it is not changing it.
+    previous = {line.item_id: combinations.carry(line) for line in doc.items}
     doc.items.clear()
     for line in lines:
         item = items[line.item_id]
+        # Naming which brand goes back needs `return.change_brand` (2026-12-13).
+        await brand_policy.assert_brand_allowed(
+            db, user, code=perms.BRAND_CHANGE_RETURN,
+            carried=previous.get(line.item_id), chosen=line,
+            label=item.name or item.code)
         doc.items.append(StockTransferOrderItem(
             item_id=item.id,
             item_code=item.code,
@@ -2102,7 +2110,7 @@ async def create_return(db: AsyncSession, data, user, *, commit: bool = True,
     db.add(doc)
     await db.flush()
 
-    await _apply_lines(db, doc, data.items, source_id)
+    await _apply_lines(db, doc, data.items, source_id, user)
     await db.flush()
 
     await write_audit(db, entity=AUDIT_ENTITY, entity_id=doc.id, entity_no=doc.sto_no,
@@ -2139,7 +2147,7 @@ async def update_return(db: AsyncSession, return_id: int, data, user) -> dict:
                         kind=data.kind.value, intent=data.intent.value,
                         indent=_indent_payload(indent), reasons=reason_rows)
 
-    await _apply_lines(db, doc, data.items, doc.from_warehouse_id)
+    await _apply_lines(db, doc, data.items, doc.from_warehouse_id, user)
     await db.flush()
 
     await write_audit(db, entity=AUDIT_ENTITY, entity_id=doc.id, entity_no=doc.sto_no,

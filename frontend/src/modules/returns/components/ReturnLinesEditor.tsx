@@ -226,6 +226,7 @@ export function ReturnLinesEditor({
                 {combos.length > 0 && (
                   <div className="mt-2">
                     <CombinationPicker
+                      permission="return.change_brand"
                       options={combos}
                       value={line}
                       locked={disabled}

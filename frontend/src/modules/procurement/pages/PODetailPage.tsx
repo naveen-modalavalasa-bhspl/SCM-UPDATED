@@ -758,6 +758,7 @@ export function PODetailPage() {
           <div className="border-t border-line pt-2">
             <h3 className="mb-3 text-sm font-semibold">Order Lines</h3>
             <LinePicker
+              brandPermission="po.change_brand"
               lines={amendLines}
               onChange={setAmendLines}
               showRate

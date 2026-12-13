@@ -42,6 +42,8 @@ from app.core.exceptions import (
 from app.core.pagination import PageParams, paginate
 from app.core.dependencies import via_scoped_grant
 from app.platform.rbac.permissions import INDENT_VIEW
+from app.platform.rbac import brand_policy
+from app.platform.rbac import permissions as perms
 from app.modules.indents.enums import IndentType
 from app.modules.inventory import allocation as stock_allocation
 from app.modules.inventory import locations as stock_locations
@@ -1609,7 +1611,7 @@ async def _assert_po_fulfilment(db: AsyncSession, receipt: m.Receipt,
 
 async def _apply_receipt_lines(db: AsyncSession, receipt: m.Receipt,
                                lines: list[s.ReceiptItemWrite], *,
-                               at_gate: bool = False) -> None:
+                               at_gate: bool = False, user=None) -> None:
     """Replaces the receipt's lines, deriving what must be derived.
 
     Accepted is capped at received and rejected is the remainder, so the three
@@ -1708,7 +1710,7 @@ async def _apply_receipt_lines(db: AsyncSession, receipt: m.Receipt,
         # despatch-note line that is the note's, never the client's.
         # Mirrored by `lineProblems` on the form, which says it before the press.
         combo = await _receipt_line_combination(
-            db, item, line, line_packing[index - 1]["despatch_note_item_id"])
+            db, item, line, line_packing[index - 1]["despatch_note_item_id"], user=user)
         batch_key = ((line.batch_no or "").strip().lower(),
                      line_packing[index - 1].get("pack_hierarchy_id") or 0,
                      combo["brand_id"], combo["variant_id"], combo["model_id"])
@@ -1925,7 +1927,7 @@ async def _apply_receipt_lines(db: AsyncSession, receipt: m.Receipt,
 
 
 async def _receipt_line_combination(db: AsyncSession, item, line,
-                                    despatch_note_item_id) -> dict:
+                                    despatch_note_item_id, *, user=None) -> dict:
     """Which brand / variant / model a receipt line books in (2026-10-23).
 
     Off a despatch-note line: that line's — what the supplier said they sent — and
@@ -1944,6 +1946,15 @@ async def _receipt_line_combination(db: AsyncSession, item, line,
         if source is not None:
             return combinations.carry(source)
     if getattr(line, "brand_id", None):
+        # Another brand than the order named — or one where it named none — needs
+        # `receipt.change_brand` (2026-12-13). A despatch-note line never gets here.
+        ordered = None
+        if getattr(line, "po_item_id", None):
+            from app.modules.procurement.models import POItem
+            ordered = await db.get(POItem, line.po_item_id)
+        await brand_policy.assert_brand_allowed(
+            db, user, code=perms.BRAND_CHANGE_GRN, carried=ordered, chosen=line,
+            label=item.name or item.code)
         return await combinations.resolve(db, item.id, line, label=item.code)
     if getattr(line, "po_item_id", None):
         from app.modules.procurement.models import POItem
@@ -2637,7 +2648,7 @@ async def create_receipt(db: AsyncSession, data: s.ReceiptWrite, user) -> m.Rece
     db.add(receipt)
     await db.flush()
 
-    await _apply_receipt_lines(db, receipt, data.items, at_gate=is_gate_entry)
+    await _apply_receipt_lines(db, receipt, data.items, at_gate=is_gate_entry, user=user)
     await db.flush()
 
     await write_audit(db, entity="inb_receipts", entity_id=receipt.id, entity_no=receipt.grn_no,
@@ -2726,6 +2737,7 @@ async def update_receipt(db: AsyncSession, receipt_id: int, data: s.ReceiptWrite
         db, receipt, data.items,
         at_gate=(data.receipt_type == ReceiptType.GATE_ENTRY
                  and receipt.receipt_type == ReceiptType.GATE_ENTRY.value),
+        user=user,
     )
     await db.flush()
 
@@ -11183,7 +11195,8 @@ async def _held_combinations(db: AsyncSession, indent_item_ids) -> dict[int, set
 
 
 async def _issue_line_combinations(db: AsyncSession,
-                                   lines: list[s.IssueItemWrite]) -> list[dict]:
+                                   lines: list[s.IssueItemWrite], *, user=None,
+                                   previous: dict | None = None) -> list[dict]:
     """Which brand / variant / model each issue line takes (2026-10-23).
 
     A line serving an indent line that named one takes exactly that — the
@@ -11220,6 +11233,13 @@ async def _issue_line_combinations(db: AsyncSession,
         elif source is not None and source.brand_id:
             combo = combinations.carry(source)
         elif getattr(line, "brand_id", None):
+            # The storekeeper naming the brand of a line nothing fixed — a direct issue,
+            # or an indent that said Any (2026-12-13): `issue.change_brand`. Keeping the
+            # brand this line already had (an edit) is not a change.
+            await brand_policy.assert_brand_allowed(
+                db, user, code=perms.BRAND_CHANGE_ISSUE,
+                carried=(previous or {}).get(line.item_id) or source, chosen=line,
+                label=f"Line {index}")
             combo = await combinations.resolve(
                 db, line.item_id, line, label=f"Line {index}")
         else:
@@ -11233,10 +11253,12 @@ async def _issue_line_combinations(db: AsyncSession,
 
 
 async def _apply_issue_lines(db: AsyncSession, issue: m.MaterialIssue,
-                             lines: list[s.IssueItemWrite]) -> None:
+                             lines: list[s.IssueItemWrite], user=None) -> None:
+    # Each item's brand before this save, as values — the rows go next (2026-12-13).
+    previous = {line.item_id: combinations.carry(line) for line in issue.items}
     issue.items.clear()
     await db.flush()
-    line_combos = await _issue_line_combinations(db, lines)
+    line_combos = await _issue_line_combinations(db, lines, user=user, previous=previous)
 
     # Every location named on the document, checked once for the whole document.
     #
@@ -12479,7 +12501,7 @@ async def _build_issue(db: AsyncSession, data: s.IssueWrite, user, *,
     db.add(issue)
     await db.flush()
 
-    await _apply_issue_lines(db, issue, data.items)
+    await _apply_issue_lines(db, issue, data.items, user)
     # Before the units are stamped: a relocation changes which balance rows this
     # document is holding, and `_reserve_issue_serials` validates the units it names
     # against the line's own bin and batch.
@@ -13070,7 +13092,7 @@ async def update_issue(db: AsyncSession, issue_id: int, data: s.IssueWrite, user
     timer.mark("header + guards")
     await _clear_issue_serial_reservations(db, issue.id)
     timer.mark("release held units/boxes")
-    await _apply_issue_lines(db, issue, data.items)
+    await _apply_issue_lines(db, issue, data.items, user)
     timer.mark("write lines")
     # The edit that matters most on this screen: a storekeeper who moves a line onto
     # the bay the goods are actually in moves inventory's hold with it, and frees the

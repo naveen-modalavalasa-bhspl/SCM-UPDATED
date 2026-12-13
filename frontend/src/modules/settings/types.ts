@@ -48,6 +48,11 @@ export interface AppSettings {
     /** Send third-party logistics to vendor portals for quote tendering. When off, handled directly at desk. */
     send_third_party_to_vendor: boolean;
   };
+  procurement: {
+    /** May a supplier quote, counter or despatch another brand than asked (2026-12-13)?
+     *  Suppliers have no roles; this is their brand permission. */
+    supplier_may_change_brand: boolean;
+  };
   security: {
     /** How long a vendor's one-time code stays good for, in seconds. Enforced by the
      *  server at verification time — the vendor's screen shows the window but never

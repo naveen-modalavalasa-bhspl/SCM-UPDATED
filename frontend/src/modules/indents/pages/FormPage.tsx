@@ -715,6 +715,7 @@ export function IndentFormPage() {
                       <div className="mt-2 grid grid-cols-1 gap-3 sm:grid-cols-[1fr_120px_44px]">
                         <Field label="Brand · variant · model">
                           <CombinationPicker
+                            permission="indent.pick_brand"
                             options={rowCombos}
                             value={line.combo ?? pickCombination(null, true)}
                             allowAny

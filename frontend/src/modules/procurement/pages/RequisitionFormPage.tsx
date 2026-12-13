@@ -174,7 +174,8 @@ export function RequisitionFormPage() {
             * that read like a price. The estimate the approval ladder routes on is
             * still filled in server-side from the last known rate. */}
           <h2 className="mb-3 text-sm font-semibold text-ink">What is needed</h2>
-          <LinePicker lines={lines} onChange={setLines} showDate={false} />
+          <LinePicker lines={lines} onChange={setLines} showDate={false}
+                      brandPermission="requisition.change_brand" />
         </div>
 
         <FormActions>

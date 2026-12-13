@@ -13,7 +13,7 @@ from app.platform.settings.models import AuditLog, Setting
 from app.platform.settings.schemas import (
     CodeFormatSettings, CompanySettings, FallbackSettings, HcmSyncSettings,
     LogisticsSettings, NotificationSettings, NumberingSettings, RegionalSettings,
-    SecuritySettings, SettingsIn, SettingsOut, WarehouseSettings,
+    ProcurementSettings, SecuritySettings, SettingsIn, SettingsOut, WarehouseSettings,
 )
 from app.shared.enums import AuditAction
 
@@ -69,6 +69,10 @@ SETTINGS_SPEC = {
     "logistics": (LogisticsSettings, {
         "manual_courier_dispatch": ("logistics.manual_courier_dispatch", "bool"),
         "send_third_party_to_vendor": ("logistics.send_third_party_to_vendor", "bool"),
+    }),
+    "procurement": (ProcurementSettings, {
+        # The SAME key `rbac.brand_policy.SUPPLIER_SETTING` reads.
+        "supplier_may_change_brand": ("procurement.supplier_may_change_brand", "bool"),
     }),
     "security": (SecuritySettings, {
         # The SAME key `procurement.quote_otp.SETTING_KEY` reads at verification

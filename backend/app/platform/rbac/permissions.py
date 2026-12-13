@@ -280,6 +280,25 @@ RFQ_AWARD = "rfq.award"
 # and signs in through the same portal, so minting one is the same act.
 VENDOR_PORTAL_MANAGE = "vendor.portal.manage"
 
+# --- Brand picker, per document (2026-12-13) ---
+# Who may name a brand other than the one the document before carried — or name one
+# where it said "Any". One code per document, filed under that document's own group
+# on the Roles screen, so an admin decides per role and per document: a junior buyer
+# may be held to the indent's brand on a PO while the senior buyer may change it.
+# Enforced on the server (`platform/rbac/brand_policy.py`); the picker locks itself on
+# screen without it. Consignment, outward QC and acknowledgement carry the issue's
+# brand and choose none, so they have no code. Every one INHERITS its document's
+# create/edit code on first insert (below), so nobody loses a picker on the day it
+# ships.
+BRAND_PICK_INDENT = "indent.pick_brand"
+BRAND_CHANGE_ALLOCATION = "allocation.change_brand"
+BRAND_CHANGE_REQUISITION = "requisition.change_brand"
+BRAND_CHANGE_RFQ = "rfq.change_brand"
+BRAND_CHANGE_PO = "po.change_brand"
+BRAND_CHANGE_GRN = "receipt.change_brand"
+BRAND_CHANGE_ISSUE = "issue.change_brand"
+BRAND_CHANGE_RETURN = "return.change_brand"
+
 # --- Mail (Settings > Mail) ---
 # Two codes, not one. Reading what the company has sent and SENDING as the company
 # are different rights: the Sent log is a record anyone running the desk may need,
@@ -531,6 +550,23 @@ ALL_PERMISSIONS: list[Perm] = [
          "Manage warehouses & bins"),
     Perm(MASTER_PROJECT_MANAGE, "masters", "project", "manage", "Manage projects"),
     Perm(MASTER_BRAND_MANAGE, "masters", "brand", "manage", "Manage brands"),
+    # Brand picker, per document (2026-12-13) — each in its document's own group.
+    Perm(BRAND_PICK_INDENT, "indents", "indent", "pick_brand",
+         "Pick a brand on an indent (else the indent asks for Any brand)"),
+    Perm(BRAND_CHANGE_ALLOCATION, "inventory", "allocation", "change_brand",
+         "Give another brand than the indent asked for, when allocating"),
+    Perm(BRAND_CHANGE_REQUISITION, "procurement", "requisition", "change_brand",
+         "Change the brand on a requisition"),
+    Perm(BRAND_CHANGE_RFQ, "procurement", "rfq", "change_brand",
+         "Change the brand on an RFQ or ask a supplier for another brand"),
+    Perm(BRAND_CHANGE_PO, "procurement", "po", "change_brand",
+         "Order another brand than the indent or quotation named"),
+    Perm(BRAND_CHANGE_GRN, "warehouse", "receipt", "change_brand",
+         "Receive another brand than the order named"),
+    Perm(BRAND_CHANGE_ISSUE, "warehouse", "issue", "change_brand",
+         "Issue another brand than was allocated"),
+    Perm(BRAND_CHANGE_RETURN, "returns", "return", "change_brand",
+         "Return another brand than the document returned against"),
     Perm(MASTER_CLASS_MANAGE, "masters", "class", "manage", "Manage item classes"),
     Perm(MASTER_PACKAGING_MANAGE, "masters", "packaging", "manage", "Manage packaging"),
     Perm(MASTER_VEHICLE_TYPE_MANAGE, "masters", "vehicle_type", "manage", "Manage vehicle types"),
@@ -688,6 +724,16 @@ INHERITS_GRANTS_FROM: dict[str, str] = {
     # Answering a supplier's packing change is an edit of what the order says.
     PO_PACK_CHANGE: PO_EDIT,
     # ISSUE_BREAK_BULK deliberately has no entry: it is granted, never inherited.
+    # The brand picker (2026-12-13) was part of raising each document until now:
+    # whoever could raise it yesterday keeps the picker today, and an admin narrows.
+    BRAND_PICK_INDENT: INDENT_CREATE,
+    BRAND_CHANGE_ALLOCATION: ALLOCATION_CREATE,
+    BRAND_CHANGE_REQUISITION: REQUISITION_CREATE,
+    BRAND_CHANGE_RFQ: RFQ_CREATE,
+    BRAND_CHANGE_PO: PO_CREATE,
+    BRAND_CHANGE_GRN: RECEIPT_CREATE,
+    BRAND_CHANGE_ISSUE: ISSUE_CREATE,
+    BRAND_CHANGE_RETURN: RETURN_CREATE,
 }
 
 

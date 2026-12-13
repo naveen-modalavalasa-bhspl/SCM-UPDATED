@@ -28,7 +28,8 @@ async def _cycle(db, make_user, monkeypatch):
     """August: two lab indents ask for 20 Logitech mice; the store holds 30 Dell."""
     monkeypatch.setattr(inventory_service, "warehouse_ids_for_user",
                         _every_point, raising=True)
-    user = await make_user(employee_id=41, username="desk", full_name="Desk Store")
+    user = await make_user(employee_id=41, username="desk", full_name="Desk Store",
+                           permissions=["allocation.change_brand"])
     uom = Uom(code="NOS", name="Numbers")
     db.add(uom)
     await db.flush()
@@ -126,3 +127,29 @@ async def test_without_a_brand_the_cycle_still_holds_each_line_to_what_it_asked(
 
     assert result["created_count"] == 0
     assert "only 0 is free" in result["failed"][0]["reason"]
+
+
+async def test_without_the_permission_the_cycle_may_not_give_another_brand(
+        db, make_user, monkeypatch):
+    """The brand change is a permission per document (2026-12-13): a desk whose role
+    lacks `allocation.change_brand` is told so, and nothing is allocated."""
+    _, mouse, logitech, dell, store, indents = await _cycle(db, make_user, monkeypatch)
+    junior = await make_user(employee_id=42, username="junior", full_name="Junior Desk")
+    for indent in indents:
+        indent.requested_by_id = junior.id
+    await db.commit()
+    line = (await db.execute(select(IndentItem).where(
+        IndentItem.indent_id == indents[0].id))).scalar_one()
+
+    body = AllocationBatchIn(allocations=[{
+        "indent_id": indents[0].id,
+        "decisions": [{"indent_item_id": line.id, "item_id": mouse.id,
+                       "requested_qty": 14, "quantity": 14, "warehouse_id": store.id,
+                       "brand_id": dell.id}],
+    }])
+    result = await service.decide_allocations_batch(db, body, junior)
+
+    assert result["created_count"] == 0
+    reason = result["failed"][0]["reason"]
+    assert "you may not give another brand when allocating" in reason
+    assert "Logitech → Dell" in reason

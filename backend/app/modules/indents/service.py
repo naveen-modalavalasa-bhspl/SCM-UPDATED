@@ -46,6 +46,7 @@ from app.platform.settings.service import write_audit
 from app.platform.settings.models import AuditLog, Notification
 from app.platform.rbac import service as rbac_service
 from app.platform.rbac import permissions as perms
+from app.platform.rbac import brand_policy
 from app.shared.models.base import utcnow
 from app.shared.scope import scope_condition
 from app.shared.models.master import Bom, BomGroup, BomItem, Item
@@ -481,6 +482,11 @@ async def create_indent(db: AsyncSession, data: IndentCreate, user) -> Indent:
 
     for line_no, line in enumerate(data.items, start=1):
         item = items_map[line.item_id]
+        # A named brand needs `indent.pick_brand` (2026-12-13); without it the line
+        # asks for Any brand, which is what an unticked picker sends anyway.
+        await brand_policy.assert_brand_allowed(
+            db, user, code=perms.BRAND_PICK_INDENT, carried=None, chosen=line,
+            label=f"Line {line_no} ({item.name})")
         db.add(IndentItem(
             indent_id=indent.id, line_no=line_no, item_id=item.id, item_code=item.code,
             item_name=item.name, uom_code=item.uom_code,
@@ -2007,11 +2013,18 @@ async def update_indent(db: AsyncSession, indent_id: int, data: IndentUpdate, us
         _validate_item_quantities(data.items)
         _validate_unique_item_ids(data.items)
         items_map = await _items_by_id(db, [l.item_id for l in data.items])
+        # What each item's line named before this edit: keeping a brand somebody else
+        # picked is not picking one (2026-12-13).
+        named_before = {old.item_id: old for old in indent.items}
         indent.items.clear()
         for line_no, line in enumerate(data.items, start=1):
             item = items_map.get(line.item_id)
             if not item:
                 raise ValidationError(f"Unknown item id: {line.item_id}")
+            await brand_policy.assert_brand_allowed(
+                db, user, code=perms.BRAND_PICK_INDENT,
+                carried=named_before.get(line.item_id), chosen=line,
+                label=f"Line {line_no} ({item.name})")
             indent.items.append(IndentItem(
                 line_no=line_no, item_id=item.id, item_code=item.code, item_name=item.name,
                 uom_code=item.uom_code, quantity=line.quantity, remarks=line.remarks,
@@ -7234,7 +7247,7 @@ def _reject_over_allocation(indent: Indent, decisions: list[dict],
 
 
 async def _decide_combinations(db: AsyncSession, indent: Indent,
-                               decisions: list[dict]) -> None:
+                               decisions: list[dict], user=None) -> None:
     """Which brand / variant / model each decision gives (2026-10-23).
 
     An indent line that named one gives exactly that — the client cannot change it.
@@ -7247,6 +7260,19 @@ async def _decide_combinations(db: AsyncSession, indent: Indent,
         line = lines.get(d.get("indent_item_id"))
         no_brand = bool(d.get("no_brand")) and not int(d.get("brand_id") or 0)
         d["no_brand"] = no_brand
+        # Another brand than asked — or "No brand" stock for a line that named one —
+        # needs `allocation.change_brand` (2026-12-13). Both allocation screens send
+        # through here, single-indent and monthly alike.
+        label = (f"{d.get('item_name') or (line.item_name if line else None) or 'A line'}"
+                 f" on {indent.indent_no}")
+        if no_brand and line is not None and line.brand_id:
+            await brand_policy.assert_brand_allowed(
+                db, user, code=perms.BRAND_CHANGE_ALLOCATION, carried=line,
+                chosen={"brand_id": -1, "brand_name": "No brand"}, label=label)
+        else:
+            await brand_policy.assert_brand_allowed(
+                db, user, code=perms.BRAND_CHANGE_ALLOCATION, carried=line, chosen=d,
+                label=label)
         if line is not None and line.brand_id:
             asked = combinations.carry(line)
             chosen = (int(d.get("brand_id") or 0), int(d.get("variant_id") or 0),
@@ -7371,7 +7397,7 @@ async def create_allocation_for_indent(db: AsyncSession, indent: Indent,
     # only to its own project's decisions — so trusting the client hid every hold.
     for d in decisions:
         d["project_id"] = indent.project_id or 0
-    await _decide_combinations(db, indent, decisions)
+    await _decide_combinations(db, indent, decisions, user)
 
     alloc = await allocations.create(
         db, indent.id, indent.indent_no, decisions, user,

@@ -1301,6 +1301,7 @@ export default function ReceiptForm({ mode }: { mode: "GATE_ENTRY" | "PURCHASE" 
           {!!l.item_id && !!comboOptions.data?.[String(l.item_id)]?.length && (
             <div className="mt-2">
               <CombinationPicker
+                permission="receipt.change_brand"
                 options={comboOptions.data?.[String(l.item_id)]}
                 value={comboFrom(l)}
                 // Off a despatch-note line the server books the supplier's stated

@@ -49,6 +49,10 @@ const LOGISTICS_DEFAULTS: AppSettings["logistics"] = {
   send_third_party_to_vendor: false,
 };
 
+const PROCUREMENT_DEFAULTS: AppSettings["procurement"] = {
+  supplier_may_change_brand: true,
+};
+
 const SECURITY_DEFAULTS: AppSettings["security"] = {
   vendor_quote_otp_seconds: 300,
   password_reset_minutes: 30,
@@ -57,6 +61,7 @@ const SECURITY_DEFAULTS: AppSettings["security"] = {
 function normalizeSettings(data: AppSettings): AppSettings {
   const incoming = data as AppSettings & {
     logistics?: Partial<AppSettings["logistics"]> | null;
+    procurement?: Partial<AppSettings["procurement"]> | null;
     security?: Partial<AppSettings["security"]> | null;
   };
   return {
@@ -64,6 +69,10 @@ function normalizeSettings(data: AppSettings): AppSettings {
     logistics: {
       ...LOGISTICS_DEFAULTS,
       ...(incoming.logistics ?? {}),
+    },
+    procurement: {
+      ...PROCUREMENT_DEFAULTS,
+      ...(incoming.procurement ?? {}),
     },
     security: {
       ...SECURITY_DEFAULTS,
@@ -303,6 +312,20 @@ export function SettingsPage() {
                   onChange={(value) => set("fallback", "notify_admin_on_fallback", value)} />
           <Toggle label="Auto admin fallback" checked={form.fallback.allow_auto_admin_fallback}
                   onChange={(value) => set("fallback", "allow_auto_admin_fallback", value)} />
+        </Section>
+
+        <Section title="Buying">
+          <Toggle
+            label="Suppliers may offer another brand"
+            checked={form.procurement.supplier_may_change_brand}
+            onChange={(value) => set("procurement", "supplier_may_change_brand", value)}
+          />
+          <p className="text-xs text-muted md:col-span-2">
+            On: a supplier may quote, counter or despatch another brand than the buyer
+            asked for — every change is flagged to the buyer. Off: suppliers must quote
+            and send exactly the brand asked for. Your own staff are governed per role
+            and per document on Settings › Roles (the "change brand" permissions).
+          </p>
         </Section>
 
         <Section title="Dispatch">
