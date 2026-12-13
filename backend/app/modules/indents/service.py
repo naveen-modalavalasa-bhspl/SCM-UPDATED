@@ -42,6 +42,7 @@ from app.platform.workflow import engine, ladder
 from app.platform.workflow.models import Action, Instance, Stage
 from app.platform.workflow.models import Pending
 from app.platform.settings import attachments
+from app.platform.settings.run_once import lock_current
 from app.platform.settings.service import write_audit
 from app.platform.settings.models import AuditLog, Notification
 from app.platform.rbac import service as rbac_service
@@ -2511,6 +2512,12 @@ async def acknowledge_receipt(db: AsyncSession, indent_id: int,
     the totals every time rather than stepped forward, so a correction cannot strand an
     indent in the wrong state.
     """
+    # Locked first, lines too (2026-12-13, `platform/settings/run_once.py`). Receipts
+    # accumulate, so there is no "done" status to stop a second press — what stops it
+    # is the caps below reading each line's received quantity AFTER the first press
+    # committed. Without the lock both presses read the same lines and both credited.
+    await lock_current(db, Indent, indent_id, label="Indent",
+                       lines=(IndentItem, IndentItem.indent_id))
     # Unscoped load, raiser-only gate — see add_receipt_attachment. Changing post must
     # not orphan the goods you are still waiting for.
     indent = await get_indent(db, indent_id)

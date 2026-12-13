@@ -7,7 +7,7 @@ from sqlalchemy.dialects.mysql import LONGBLOB, LONGTEXT
 from sqlalchemy.orm import relationship
 
 from app.core.database import Base
-from app.shared.enums import EmailClaimStatus
+from app.shared.enums import EmailClaimStatus, PressState
 from app.shared.models.base import utcnow
 
 #: A body of markup or of bytes that MySQL's 64 KB TEXT/BLOB cannot hold. Declared as
@@ -378,3 +378,24 @@ class ImportDraft(Base):
     payload = Column(LONG_TEXT, nullable=False)
     created_at = Column(DateTime, nullable=False, default=utcnow)
     updated_at = Column(DateTime, nullable=False, default=utcnow)
+
+
+class PressRecord(Base):
+    """`sys_idempotency_keys` — one press of a stock-step button and the answer it got
+    (2026-12-13, `platform/settings/press_once.py`).
+
+    The screen sends a fresh key with every press of Submit / Complete / Confirm /
+    Issue / Acknowledge. A request arriving again with the same key — the browser
+    re-sending one whose answer was lost — is given the stored answer and nothing runs
+    twice. Kept a day; `press_once` clears older rows as it writes new ones.
+    """
+    __tablename__ = "sys_idempotency_keys"
+    id = Column(BigInteger, primary_key=True, autoincrement=True)
+    press_key = Column(String(80), nullable=False, unique=True)
+    #: sha256 of method + path + caller: one key is never replayed to another request.
+    fingerprint = Column(String(64), nullable=False)
+    state = Column(String(12), nullable=False, default=PressState.RUNNING.value)
+    status_code = Column(Integer, nullable=True)
+    content_type = Column(String(100), nullable=True)
+    body = Column(LONG_TEXT, nullable=True)
+    created_at = Column(DateTime, nullable=False, default=utcnow, index=True)

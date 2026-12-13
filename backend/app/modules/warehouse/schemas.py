@@ -723,6 +723,10 @@ class ReceiptItemWrite(CombinationIn):
 
 class ReceiptWrite(OrgScopeIn):
     receipt_type: ReceiptType = ReceiptType.PURCHASE
+    #: When the form last read this GRN (its `updated_at`). A save from an older copy
+    #: — another person, another tab — is refused instead of overwriting their lines
+    #: (2026-12-13). Optional: a caller that does not send it keeps last-write-wins.
+    expected_updated_at: datetime | None = None
     grn_date: date
     po_id: int | None = None
     # A gate entry is typed from the driver's paperwork, which may name an order that

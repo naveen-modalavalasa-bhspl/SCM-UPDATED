@@ -163,6 +163,13 @@ async def request_identity(request, call_next):
     response.headers["X-Request-ID"] = request.state.request_id
     return response
 
+# One press, one answer (2026-12-13): a stock-step request sent again with the same
+# Idempotency-Key gets the stored answer and runs nothing twice. Registered BEFORE
+# gzip so gzip wraps it and the stored answer is the plain JSON.
+from app.platform.settings.press_once import press_once  # noqa: E402
+
+app.middleware("http")(press_once)
+
 # API responses over the wire, compressed (2026-09-03). nginx gzips the static bundle;
 # this covers what nginx PROXIES — the JSON, which is where a list screen's 300 KB
 # page of rows lives, and which a warehouse tablet on 4G pays for on every filter

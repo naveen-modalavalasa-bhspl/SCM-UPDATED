@@ -6,7 +6,7 @@ import { Inbox } from "lucide-react";
 import { Button, Card } from "./ui";
 import { Alert } from "./Alert";
 import { NoticeChip, NOTICE_TONES, type NoticeTone } from "./notice";
-import { claimError, describeError } from "@/shared/api/errors";
+import { claimError, describeError, isAlreadyDone } from "@/shared/api/errors";
 
 /**
  * Error, empty and confirm surfaces.
@@ -36,7 +36,9 @@ export function ErrorBanner({ error, className = "" }: { error?: unknown; classN
   claimError(error);
   return (
     <Alert
-      tone={notice.level === "warning" ? "warning" : "danger"}
+      // "Already done" is information, not a failure (2026-12-13): the step the
+      // person wanted has happened, by an earlier press. Blue, never red.
+      tone={notice.level === "warning" ? "warning" : notice.level === "info" ? "info" : "danger"}
       // A screen that threw its own `new Error("Pick at least one row")` gets no
       // title: it wrote the sentence and heading it with a generic one is noise.
       title={notice.title ?? notice.message}
@@ -117,6 +119,10 @@ export function ConfirmModal({
   children?: ReactNode;
 }) {
   const shown = tone ?? (danger ? "danger" : "info");
+  // The step was already done by an earlier press (2026-12-13): the question this
+  // dialog asks has been answered, so it stops asking it. One way out, and the screen
+  // behind has already re-read the document (App.tsx).
+  const settled = isAlreadyDone(error);
   return (
     <Modal
       isOpen={isOpen}
@@ -139,18 +145,26 @@ export function ConfirmModal({
           <ErrorBanner error={error} />
           {/* Indented to the chip, so the sentence hangs off the title rather than
               starting again at the card's edge. */}
-          {message && <p className="text-[13px] leading-5 text-muted sm:pl-11">{message}</p>}
-          {children}
+          {message && !settled && (
+            <p className="text-[13px] leading-5 text-muted sm:pl-11">{message}</p>
+          )}
+          {!settled && children}
         </ModalBody>
         <ModalFooter className="pt-2">
-          <Button variant="subtle" onClick={onClose}>Cancel</Button>
-          <Button
-            variant={NOTICE_TONES[shown].button}
-            onClick={onConfirm}
-            disabled={busy || confirmDisabled}
-          >
-            {busy ? "Working…" : confirmLabel}
-          </Button>
+          {settled ? (
+            <Button onClick={onClose}>Close</Button>
+          ) : (
+            <>
+              <Button variant="subtle" onClick={onClose}>Cancel</Button>
+              <Button
+                variant={NOTICE_TONES[shown].button}
+                onClick={onConfirm}
+                disabled={busy || confirmDisabled}
+              >
+                {busy ? "Working…" : confirmLabel}
+              </Button>
+            </>
+          )}
         </ModalFooter>
       </ModalContent>
     </Modal>

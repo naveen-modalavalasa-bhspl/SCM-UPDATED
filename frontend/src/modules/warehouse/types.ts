@@ -758,6 +758,9 @@ export interface ReceiptItemWrite extends CombinationValue {
 }
 
 export interface ReceiptWrite {
+  /** The `updated_at` of the copy this form was filled from (2026-12-13). A save from
+   *  an older copy — somebody else saved in between — is refused, never silently wins. */
+  expected_updated_at?: string | null;
   /** Whose paper it is on (2026-11-11); null on one older than organisations. */
   organization_id?: number | null;
   organization_name?: string | null;

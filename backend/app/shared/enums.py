@@ -883,6 +883,13 @@ class MailKind(str, Enum):
     VENDOR_QUOTE_OTP = "VENDOR_QUOTE_OTP"
 
 
+class PressState(str, Enum):
+    """`sys_idempotency_keys.state` — one button press, while it runs and once it has
+    answered (2026-12-13, `platform/settings/press_once.py`)."""
+    RUNNING = "RUNNING"
+    DONE = "DONE"
+
+
 class EmailClaimStatus(str, Enum):
     """`sys_email_claims.status` — an address somebody typed into "forgot password",
     waiting for an admin to say it really is theirs.

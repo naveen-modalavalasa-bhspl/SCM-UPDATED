@@ -229,9 +229,16 @@ export default function ReceiptForm({ mode }: { mode: "GATE_ENTRY" | "PURCHASE" 
   const [packCheckLine, setPackCheckLine] = useState<number | null>(null);
   const [confirming, setConfirming] = useState<"submit" | "complete" | null>(null);
 
+  /** Which saved copy the form holds (2026-12-13): sent back on every save so a save
+   *  over somebody else's newer one is refused instead of silently undoing theirs.
+   *  Taken where the form is FILLED from the document, and moved on by our own saves —
+   *  never from a background re-read the form has not taken in. */
+  const copyStamp = useRef<string | null>(null);
+
   /** Loading a saved receipt back into the editable shape. */
   useEffect(() => {
     if (!doc) return;
+    copyStamp.current = doc.updated_at ?? null;
     setScope(docNumberValueFrom(doc));
     setOlderScope(!doc.organization_id);
     setForm({
@@ -796,6 +803,14 @@ export default function ReceiptForm({ mode }: { mode: "GATE_ENTRY" | "PURCHASE" 
     : carried ? { organisation: true, department: true } : {};
   /** The receipt as it is saved: the card first, the form's own project wins. */
   const withScope = (): ReceiptWrite => (olderScope ? form : { ...docNumberPayload(scope), ...form });
+  /** Save THIS receipt over the copy the form was filled from, and move the copy on. */
+  const saveOverCopy = async (receiptId: number) => {
+    const saved = await updateReceipt(receiptId, {
+      ...withScope(), expected_updated_at: copyStamp.current,
+    });
+    copyStamp.current = saved.updated_at ?? null;
+    return saved;
+  };
   /* Filing a document is the same grant as saving one: POST /attachments is gated
    * on receipt.create, so offering "Attach a file" without it ends in a refusal
    * banner for an action the screen itself invited. Save is already <Can>-gated;
@@ -913,7 +928,7 @@ export default function ReceiptForm({ mode }: { mode: "GATE_ENTRY" | "PURCHASE" 
       validateQuantities();
       validateSerialLines();
       const saved = await (async () => {
-        if (editing) return updateReceipt(Number(id), withScope());
+        if (editing) return saveOverCopy(Number(id));
         if (sourceGateId) {
           await updateReceipt(sourceGateId, withScope());
           return convertReceiptToGrn(sourceGateId);
@@ -957,7 +972,7 @@ export default function ReceiptForm({ mode }: { mode: "GATE_ENTRY" | "PURCHASE" 
       // box cleared since the last save fails on the server's parser rather than here.
       if (!locked) validateQuantities();
       validateSerialLines();
-      if (!locked) await persistWarranties(await updateReceipt(Number(id), withScope()));
+      if (!locked) await persistWarranties(await saveOverCopy(Number(id)));
       return what === "submit" ? submitReceipt(Number(id)) : completeReceipt(Number(id));
     },
     onSuccess: (result, what) => {

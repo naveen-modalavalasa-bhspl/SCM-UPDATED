@@ -264,14 +264,34 @@ export function describeError(error: unknown): Notice {
     ? fallback.message
     : (detail ?? fallback.message);
 
+  const code = typeof body.error_code === "string" ? body.error_code : undefined;
   return {
-    level: fallback.level,
+    level: LEVEL_BY_CODE[code ?? ""] ?? fallback.level,
     title: serverTitle ?? fallback.title,
     message,
     field: typeof body.field === "string" ? body.field : undefined,
-    code: typeof body.error_code === "string" ? body.error_code : undefined,
+    code,
     status,
   };
+}
+
+/**
+ * Codes whose news is not a failure (2026-12-13). `ALREADY_DONE`: the step this press
+ * asked for was already done — by an earlier press, maybe somebody else's — and
+ * nothing was done twice (`backend/app/platform/settings/run_once.py`). The person's
+ * goal is met, so it reads as information, and the screen reloads to show it
+ * (`isAlreadyDone`, App.tsx). `ALREADY_RUNNING`: the same press is still being worked.
+ */
+const LEVEL_BY_CODE: Record<string, NoticeLevel> = {
+  ALREADY_DONE: "info",
+  ALREADY_RUNNING: "warning",
+};
+
+/** Was this refusal "that was already done" — so the screen should just reload? */
+export function isAlreadyDone(error: unknown): boolean {
+  const failure = asAxios(error);
+  const body = (failure?.response?.data ?? {}) as ErrorEnvelope;
+  return body.error_code === "ALREADY_DONE";
 }
 
 /** Just the sentence — what `error.message` is rewritten to. */

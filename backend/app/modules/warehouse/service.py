@@ -81,6 +81,7 @@ from app.modules.warehouse.enums import (
 from app.platform.settings import attachments, codeformat
 from app.platform.settings import service as settings_service
 from app.platform.settings.service import write_audit
+from app.platform.settings.run_once import assert_not_stale, lock_current, stop_if_done
 from app.platform.workflow import engine
 from app.platform.workflow import ladder as wf_ladder
 from app.platform.workflow.models import Action as WfAction
@@ -1540,9 +1541,13 @@ async def _assert_po_fulfilment(db: AsyncSession, receipt: m.Receipt,
         return
     from app.modules.procurement.models import POItem
 
+    # The order's lines LOCKED (2026-12-13): two receipts against one order are checked
+    # one after the other, never side by side, or both read "10 still owed" and both
+    # take 10. Ordered by id so every writer takes the locks in the same order.
     po_rows = (await db.execute(
         select(POItem.id, POItem.item_id, POItem.item_code, POItem.quantity)
-        .where(POItem.po_id == receipt.po_id).order_by(POItem.id))).all()
+        .where(POItem.po_id == receipt.po_id).order_by(POItem.id)
+        .with_for_update())).all()
     ordered = {
         int(row.id): (_d(row.quantity), row.item_code or f"item {row.item_id}")
         for row in po_rows
@@ -1558,7 +1563,7 @@ async def _assert_po_fulfilment(db: AsyncSession, receipt: m.Receipt,
     # that legitimately took the goods last week.
     already = await po_received_by_line(db, receipt.po_id,
                                         exclude_receipt_id=receipt.id,
-                                        only_before=receipt.id)
+                                        only_before=receipt.id, current=True)
 
     taken: dict[int, Decimal] = {}
     for index, line in enumerate(lines, start=1):
@@ -2556,7 +2561,24 @@ def _carried_scope(source) -> tuple[dict | None, dict | None]:
     return values, args
 
 
+async def _lock_po_lines(db: AsyncSession, po_id: int | None) -> None:
+    """Queue receipts against one order (2026-12-13).
+
+    Taken BEFORE the receipt row is written, by every write that can claim goods off an
+    order. Taken later — inside the guard, after the insert — two receipts each held a
+    row the other's locking read needed, and one of them died in a deadlock instead of
+    being told what the order still owed. Same order as the guard (by id), and the
+    guard's own lock is then the one this transaction already holds.
+    """
+    if not po_id:
+        return
+    from app.modules.procurement.models import POItem
+    await db.execute(select(POItem.id).where(POItem.po_id == po_id)
+                     .order_by(POItem.id).with_for_update())
+
+
 async def create_receipt(db: AsyncSession, data: s.ReceiptWrite, user) -> m.Receipt:
+    await _lock_po_lines(db, data.po_id)
     wh = await _warehouse(db, data.warehouse_id)
     is_gate_entry = data.receipt_type == ReceiptType.GATE_ENTRY
     if not data.items:
@@ -2649,6 +2671,19 @@ async def create_receipt(db: AsyncSession, data: s.ReceiptWrite, user) -> m.Rece
 
 async def update_receipt(db: AsyncSession, receipt_id: int, data: s.ReceiptWrite,
                          user) -> m.Receipt:
+    await _lock_po_lines(db, data.po_id)
+    # Submitted meanwhile — by somebody else, or by this person in another tab
+    # (2026-12-13). Submit saves the form first, so the second of two Submits arrives
+    # HERE, and "already submitted, by whom" is the news, not "changed by someone".
+    locked = await lock_current(db, m.Receipt, receipt_id, label="Receipt")
+    await stop_if_done(
+        db, locked, done=locked.status not in _RECEIPT_NOT_YET_SUBMITTED,
+        doc_no=locked.grn_no, step_done="submitted",
+        nothing_again="Nothing was changed: a submitted GRN is fixed.")
+    # Two people on one draft (2026-12-13): the later save is told, never silently
+    # wins. Also locks the receipt, so two saves of it queue instead of interleaving.
+    await assert_not_stale(db, m.Receipt, receipt_id, expected=data.expected_updated_at,
+                           label="GRN", number_col=m.Receipt.grn_no)
     receipt = await get_receipt(db, receipt_id)
     _guard(receipt.status, {ReceiptStatus.DRAFT.value, ReceiptStatus.GATE_ENTRY.value},
            "edit", "receipt")
@@ -2789,6 +2824,14 @@ async def submit_receipt(db: AsyncSession, receipt_id: int, user) -> m.Receipt:
     straight to `_process_submitted_receipt`: a DRAFT inspection for the lines whose
     item requires QI, and putaway tasks (or stock, on a point with no bins) for the rest.
     """
+    # Once, however often it is pressed (2026-12-13, `platform/settings/run_once.py`):
+    # two presses together used to both read DRAFT and both raise QC and putaway.
+    locked = await lock_current(db, m.Receipt, receipt_id, label="Receipt",
+                                lines=(m.ReceiptItem, m.ReceiptItem.receipt_id))
+    await stop_if_done(
+        db, locked, done=locked.status not in _RECEIPT_NOT_YET_SUBMITTED,
+        doc_no=locked.grn_no, step_done="submitted",
+        nothing_again="No QC sheet, putaway task or stock was raised again.")
     receipt = await get_receipt(db, receipt_id)
     _guard(receipt.status, {ReceiptStatus.DRAFT.value, ReceiptStatus.GATE_ENTRY.value},
            "submit", "receipt")
@@ -2797,6 +2840,20 @@ async def submit_receipt(db: AsyncSession, receipt_id: int, user) -> m.Receipt:
 
     await _name_received_units(db, receipt)
     return await _process_submitted_receipt(db, receipt, user)
+
+
+#: A receipt in any other status has been submitted. CANCELLED is here so `_guard`
+#: answers it in its own words rather than as "already submitted".
+_RECEIPT_NOT_YET_SUBMITTED = frozenset({
+    ReceiptStatus.DRAFT.value, ReceiptStatus.GATE_ENTRY.value,
+    ReceiptStatus.CANCELLED.value,
+})
+
+#: An inspection with its result recorded — completing it again repeats nothing.
+_INSPECTION_DECIDED = frozenset({
+    InspectionStatus.COMPLETED.value, InspectionStatus.REJECTED.value,
+    InspectionStatus.PENDING_APPROVAL.value,
+})
 
 
 #: Putaway states in which a task has not moved anything. Stock lands in a bin only
@@ -4154,6 +4211,7 @@ async def po_received_by_line(
     *,
     exclude_receipt_id: int | None = None,
     only_before: int | None = None,
+    current: bool = False,
 ) -> dict[int, Decimal]:
     """`{po line id: how much has already been received against it}`.
 
@@ -4195,6 +4253,12 @@ async def po_received_by_line(
         stmt = stmt.where(m.Receipt.id != exclude_receipt_id)
     if only_before:
         stmt = stmt.where(m.Receipt.id < only_before)
+    if current:
+        # A LOCKING read (2026-12-13): the committed rows, not this transaction's
+        # snapshot. The guard holds the PO's lines locked, so a receipt saved a moment
+        # ago by another storekeeper is already committed — and a plain read could still
+        # miss it under REPEATABLE READ and offer the same 10 units twice.
+        stmt = stmt.with_for_update(read=True)
     return {int(row[0]): _d(row[1]) for row in (await db.execute(stmt)).all() if row[0]}
 
 
@@ -4960,6 +5024,13 @@ async def complete_inspection(db: AsyncSession, inspection_id: int, user) -> m.I
     inspection decided has to land there — an inspection that only recorded its own
     verdict would let a failed line still be posted in full.
     """
+    # Once only (2026-12-13): a double press raised two putaway tasks for the same
+    # accepted goods.
+    locked = await lock_current(db, m.Inspection, inspection_id, label="Inspection")
+    await stop_if_done(
+        db, locked, done=locked.status in _INSPECTION_DECIDED,
+        doc_no=locked.inspection_no, step_done="completed",
+        nothing_again="No putaway task was raised again.")
     inspection = await get_inspection(db, inspection_id)
     _guard(inspection.status,
            {InspectionStatus.DRAFT.value, InspectionStatus.IN_PROGRESS.value},
@@ -5638,7 +5709,12 @@ async def confirm_putaway(db: AsyncSession, task_id: int, data: s.PutawayConfirm
     transfer between bins is a pair — and the pair leaves two ledger rows that read as
     what physically happened.
     """
-    task = await _get(db, m.PutawayTask, task_id, "Putaway task")
+    # Once only (2026-12-13): two presses on one task shelved the same goods twice.
+    task = await lock_current(db, m.PutawayTask, task_id, label="Putaway task")
+    await stop_if_done(
+        db, task, done=task.status == PutawayStatus.COMPLETED.value,
+        doc_no=task.putaway_no or f"Putaway task {task.id}",
+        step_done="confirmed", nothing_again="No stock was placed on the shelf again.")
     _guard(task.status,
            {PutawayStatus.PENDING.value, PutawayStatus.IN_PROGRESS.value,
             PutawayStatus.DRAFT.value},
@@ -14473,10 +14549,17 @@ def _ledger_packs(line, qty) -> str | None:
 
 async def _post_issue_core(db: AsyncSession, issue_id: int, user) -> m.MaterialIssue:
     """Takes the stock off the shelf. The only step here that moves anything."""
+    # Read under the lock, not off this transaction's snapshot (2026-12-13): the claim
+    # in `post_issue` makes a second press wait or refuse, but a plain read after it
+    # could still answer "not posted" from before the first press committed.
+    locked = await lock_current(db, m.MaterialIssue, issue_id, label="Issue",
+                                lines=(m.MaterialIssueLine, m.MaterialIssueLine.issue_id))
+    await stop_if_done(
+        db, locked, done=bool(locked.is_stock_posted), doc_no=locked.issue_no,
+        step_done="issued from stock",
+        nothing_again="No stock was taken off the shelf again.")
     issue = await get_issue(db, issue_id)
     _guard(issue.status, {IssueStatus.APPROVED.value}, "issue stock against", "issue")
-    if issue.is_stock_posted:
-        raise ValidationError(f"{issue.issue_no} has already been posted")
     await _assert_issue_holder(db, issue, user)
     issue_trays.assert_complete(issue)
     # Expiry and FEFO, re-read at the moment the goods LEAVE (2026-10-13). The save
@@ -16466,6 +16549,13 @@ async def acknowledge_direct_issue(db: AsyncSession, issue_id: int,
     """
     from app.modules.indents import service as ind
 
+    # Once only (2026-12-13): a second press booked the same goods onto the shelf again.
+    locked = await lock_current(db, m.MaterialIssue, issue_id, label="Issue",
+                                lines=(m.MaterialIssueLine, m.MaterialIssueLine.issue_id))
+    await stop_if_done(
+        db, locked, done=locked.status == IssueStatus.ACKNOWLEDGED.value,
+        doc_no=locked.issue_no, step_done="acknowledged",
+        nothing_again="No stock was credited again.")
     issue = await _direct_issue_of(db, issue_id, user, open_only=True)
     if not lines:
         raise ValidationError("Enter what you received on at least one line")
@@ -18405,6 +18495,13 @@ async def acknowledge_dispatch(db: AsyncSession, dispatch_id: int, data: s.Ackno
     acknowledgement on a consignment that arrived two cartons short is exactly the
     record that makes a shortage unprovable later.
     """
+    # Once only (2026-12-13): a second press credited the destination shelf again.
+    locked = await lock_current(db, m.Dispatch, dispatch_id, label="Consignment",
+                                lines=(m.DispatchItem, m.DispatchItem.dispatch_id))
+    await stop_if_done(
+        db, locked, done=locked.status == DispatchStatus.ACKNOWLEDGED.value,
+        doc_no=locked.dispatch_no, step_done="acknowledged",
+        nothing_again="No stock was credited again.")
     dispatch = await get_dispatch(db, dispatch_id)
     _guard(dispatch.status,
            {DispatchStatus.DISPATCHED.value, DispatchStatus.IN_TRANSIT.value,
@@ -30344,6 +30441,13 @@ async def _outbound_inspection_approval_pending(db: AsyncSession,
 
 
 async def complete_outbound_inspection(db: AsyncSession, inspection_id: int, user) -> m.OutboundInspection:
+    # Once only (2026-12-13).
+    locked = await lock_current(db, m.OutboundInspection, inspection_id,
+                                label="Outward inspection")
+    await stop_if_done(
+        db, locked, done=locked.status in _INSPECTION_DECIDED,
+        doc_no=locked.inspection_no, step_done="completed",
+        nothing_again="The result was not applied again.")
     inspection = await get_outbound_inspection(db, inspection_id)
     _guard(inspection.status,
            {InspectionStatus.DRAFT.value, InspectionStatus.IN_PROGRESS.value},

@@ -1,6 +1,7 @@
 import axios, { type AxiosError } from "axios";
 import { reportFrontendError } from "@/shared/errorLogging";
 import { describeError, type Notice } from "@/shared/api/errors";
+import { pressOnceAdapter } from "@/shared/api/pressOnce";
 
 // Backend has one error shape ({success:false, error}); this interceptor rewrites
 // every failure's `message` to something the UI can show directly. It rejects the
@@ -9,6 +10,9 @@ import { describeError, type Notice } from "@/shared/api/errors";
 // a 403 from a 500 from a dropped connection. Replacing the object here made every
 // failure look like "no response", i.e. "Can't reach the server".
 export const api = axios.create({ baseURL: import.meta.env.VITE_API_URL || "" });
+
+// One press, one answer for the stock steps (2026-12-13) — see `pressOnce.ts`.
+api.defaults.adapter = pressOnceAdapter(axios.getAdapter(axios.defaults.adapter));
 
 // The supplier portal is a second audience with a second token. Vendor tokens are
 // tab-scoped: logistics commonly opens two carrier accounts side by side while

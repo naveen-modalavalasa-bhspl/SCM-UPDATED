@@ -1551,6 +1551,37 @@ same day; migration `f4c6e8a0b2d4`):
 
 ---
 
+### Every stock step happens once, however it is pressed (2026-12-13)
+
+Two presses of one step used to both read "pending" and both do the work: 10 received,
+20 on the shelf. Three layers now, all in `platform/settings/`:
+
+- **Lock, then check** (`run_once.lock_current` + `stop_if_done`). `SELECT … FOR UPDATE`
+  with `populate_existing` — the lock makes the second press WAIT, and reading the row
+  in the same locking statement is what shows it the first press's result (REPEATABLE
+  READ: a plain read after the lock can still answer from an older snapshot). The second
+  press gets `ALREADY_DONE` (409) naming who did it and when; the screen shows it as
+  information and re-reads everything (`isAlreadyDone`, `App.tsx` MutationCache), and
+  `ConfirmModal` drops its question for one Close. Wired into GRN submit (and the GRN
+  save Submit runs first), inward QC complete, putaway confirm, `_post_issue_core`,
+  outward QC complete, consignment acknowledge, direct-issue acknowledge and the indent
+  acknowledge (lines locked too — receipts accumulate, so the caps must read current
+  lines). **What fails silently if narrowed:** reading the status with a plain read
+  after taking the lock.
+- **One press, one answer** (`press_once.py` middleware, `sys_idempotency_keys`,
+  migration `c5e7a9b1d3f6`, which is also the merge of the two heads). The browser
+  (`shared/api/pressOnce.ts`) sends a fresh `Idempotency-Key` per press on the
+  `RUN_ONCE_PATHS` only, re-sends ONCE with the same key when no answer came back, and
+  shares one request between two identical presses in flight. The server replays the
+  stored answer for a repeated key. The two path lists must match.
+- **Saved from an older copy** (`run_once.assert_not_stale`, `ReceiptWrite.
+  expected_updated_at`, the form's `copyStamp`), and **two GRNs on one order** queue on
+  the PO lines (`_lock_po_lines` BEFORE the receipt row is written — after it, the two
+  deadlocked) with `po_received_by_line(current=True)` a locking read.
+
+Tests: `warehouse/tests/test_steps_run_once.py` (fires each step twice with
+`asyncio.gather`), `shared/api/pressOnce.test.ts`.
+
 ## Running at scale, and the attachment rule (2026-09-03)
 
 Three read-only reviews (load rating, field readiness, security) rated the system at

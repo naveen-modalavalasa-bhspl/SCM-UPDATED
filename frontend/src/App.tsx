@@ -1,5 +1,6 @@
 import { Suspense, lazy } from "react";
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { MutationCache, QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { isAlreadyDone } from "@/shared/api/errors";
 import { BrowserRouter, Navigate, Route, Routes, useLocation, useNavigate, useHref } from "react-router-dom";
 import { HeroUIProvider } from "@heroui/react";
 import { AuthProvider, useAuth } from "@/shared/auth/AuthContext";
@@ -202,8 +203,17 @@ const WarehouseModule = lazy(() => import("@/modules/warehouse").then((m) => ({ 
 const WebhookDetailPage = lazy(() => import("@/modules/integrations").then((m) => ({ default: m.WebhookDetailPage })));
 
 
-const queryClient = new QueryClient({
+const queryClient: QueryClient = new QueryClient({
   defaultOptions: { queries: { retry: 1, refetchOnWindowFocus: false } },
+  // "Already done" (2026-12-13): the step this press asked for was done by an earlier
+  // press — another storekeeper's, or this one's own, re-sent. The screen is showing a
+  // document that has moved on, so every screen re-reads what it shows; the notice
+  // itself says who did it and that nothing happened twice.
+  mutationCache: new MutationCache({
+    onError: (error) => {
+      if (isAlreadyDone(error)) void queryClient.invalidateQueries();
+    },
+  }),
 });
 
 /* /logistics/transport/... -> /logistics/shipments/..., carrying whatever followed.
