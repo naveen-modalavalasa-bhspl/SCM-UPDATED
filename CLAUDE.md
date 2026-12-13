@@ -1551,6 +1551,24 @@ same day; migration `f4c6e8a0b2d4`):
 
 ---
 
+### Stock Balance and Stock Ledger, read by brand (2026-12-13)
+
+The brand was always part of the `stk_balance` key and written on every `stk_ledger`
+row; the screens could not show it — `toBalance` / `toLedger` dropped it, so two brands
+of one lot read as two identical rows.
+
+- **Three tabs**: Item overview (unchanged, plus "N brands — see each" from
+  `brand_count`), **Brand view** (`/api/stock/grouped?by_brand=true`: one row per item,
+  point and brand, adding up to the overview), Lot detail (a Brand column).
+- **Item and Brand filters** (`ItemBrandFilters`) on all three tabs, the tiles and the
+  Stock Ledger. `?brand_ids=9,0` on the stock list, grouped list, summary, movements and
+  movement summary, applied once in `_stock_query` / `_movement_query`, so the grid and
+  its tiles never disagree. `0` is "No brand" — its own row everywhere, never blank
+  (`BrandCell`, `brandWords`).
+- The Brand view's names are filled in ONE pass for the page.
+
+Tests: `inventory/tests/test_stock_brand_view.py`, `inventory/tests/stockBrand.test.tsx`.
+
 ## Running at scale, and the attachment rule (2026-09-03)
 
 Three read-only reviews (load rating, field readiness, security) rated the system at

@@ -1,6 +1,5 @@
 import { useState } from "react";
 import { PackQty, usePackSummary } from "@/shared/packing";
-import { CombinationTag } from "@/shared/combination";
 import { useQuery } from "@tanstack/react-query";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { Chip } from "@heroui/react";
@@ -28,6 +27,8 @@ import type { StockBalanceItem, StockDetail, StockGroupRow, StockLot } from "../
 import { useDebouncedValue } from "../hooks/useDebouncedValue";
 import { LotWarrantyCell, lotWarrantySentence } from "./warrantyCell";
 import { TONE_BLUE } from "@/shared/components/tones";
+import { ItemBrandFilters } from "./ItemBrandFilters";
+import { BrandCell, brandWords } from "./BrandCell";
 
 /** Value columns read off stk_balance.valuation_rate / stock_value. Both are 0 across
  *  the live data, so an uncosted row says so rather than printing a confident ₹0.00. */
@@ -241,6 +242,10 @@ export function StockBalanceView() {
   const [warehouseId, setWarehouseId] = useState(params.get("warehouse_id") ?? "");
   // "" = every project, "0" = stock that belongs to no project.
   const [projectId, setProjectId] = useState(params.get("project_id") ?? "");
+  // Item and brand (2026-12-13). Seeded from the URL like the point, so a link can open
+  // "this item, this brand" straight away. "0" brand = stock with no brand recorded.
+  const [itemId, setItemId] = useState(params.get("item_id") ?? "");
+  const [brandId, setBrandId] = useState(params.get("brand_id") ?? "");
   const [expiringIn, setExpiringIn] = useState("");
   const [expiryFrom, setExpiryFrom] = useState("");
   const [expiryTo, setExpiryTo] = useState("");
@@ -255,7 +260,11 @@ export function StockBalanceView() {
    * is one card per item per point — "what do we have here, what is set aside,
    * and in which batches" — with the reserved face figure that never disappears
    * when a hold moves bays. */
-  const [balanceView, setBalanceView] = useState<"overview" | "lots">("overview");
+  // Three readings of one shelf (2026-12-13): per item, per item AND brand, per lot.
+  // One lot holding two brands is two lot rows, each saying which brand it is.
+  const [balanceView, setBalanceView] = useState<"overview" | "brands" | "lots">(
+    params.get("view") === "brands" ? "brands" : "overview");
+  const grouped = balanceView !== "lots";
   const [expanded, setExpanded] = useState<string | null>(null);
 
   const { data: warehouses = [] } = useQuery({ queryKey: ["warehouses"], queryFn: getWarehouses });
@@ -293,6 +302,8 @@ export function StockBalanceView() {
     search: debouncedSearch,
     warehouse_id: warehouseId,
     project_id: projectId,
+    item_id: itemId || undefined,
+    brand_ids: brandId || undefined,
     expiring_in_days: ["30", "60", "90"].includes(expiringIn) ? Number(expiringIn) : undefined,
     expiry_status: expiringIn === "expired" ? "expired" : undefined,
     expired_in_last_days: expiringIn.startsWith("expired_") ? Number(expiringIn.split("_")[1]) : undefined,
@@ -323,9 +334,9 @@ export function StockBalanceView() {
   const packs = usePackSummary(rows.map((r) => r.id));
 
   const { data: groupData, isLoading: groupsLoading } = useQuery({
-    queryKey: ["stock-balance-groups", filters],
-    queryFn: () => getStockGroups(filters),
-    enabled: balanceView === "overview",
+    queryKey: ["stock-balance-groups", balanceView, filters],
+    queryFn: () => getStockGroups({ ...filters, by_brand: balanceView === "brands" }),
+    enabled: grouped,
   });
   const groupRows: StockGroupRow[] = groupData?.items ?? [];
   const groupPages = groupData?.total ? Math.ceil(groupData.total / size) : 0;
@@ -396,7 +407,8 @@ export function StockBalanceView() {
   });
 
   const activeFilters =
-    [search, warehouseId, projectId, expiringIn, expiryFrom, expiryTo].filter(Boolean).length +
+    [search, warehouseId, projectId, itemId, brandId, expiringIn, expiryFrom, expiryTo]
+      .filter(Boolean).length +
     (stockView ? 1 : 0) +
     (belowReorder ? 1 : 0);
 
@@ -405,13 +417,14 @@ export function StockBalanceView() {
   const clear = () => {
     setHitDismissed(false);
     setSearch(""); setWarehouseId(""); setProjectId(""); setExpiringIn("");
+    setItemId(""); setBrandId("");
     setExpiryFrom(""); setExpiryTo("");
     setStockView(""); setBelowReorder(false);
     setPage(1);
   };
 
   const exportCsv = () => {
-    const header = ["Item Code", "Item Name", "Category", "Warehouse", "Bin", "Batch",
+    const header = ["Item Code", "Item Name", "Brand", "Category", "Warehouse", "Bin", "Batch",
                     "Expiry", "Available", "Reserved", "Serials", "IMEIs",
                     "Asset / consumable codes", "Warranty", "Rate", "Value"];
     const cell = (v: any) => {
@@ -420,7 +433,8 @@ export function StockBalanceView() {
       return `"${s}"`;
     };
     const body = rows.map((r) => [
-      r.item_code, r.item_name, r.category_name, r.warehouse_name, r.bin_code, r.batch_number, r.expiry_date,
+      r.item_code, r.item_name, brandWords(r), r.category_name, r.warehouse_name, r.bin_code,
+      r.batch_number, r.expiry_date,
       shelfQty(r), otherHeld(r),
       // Three columns, because the three identities are not interchangeable. The
       // summary carries the first five of each — the whole list of a single lot is a
@@ -452,10 +466,16 @@ export function StockBalanceView() {
             <div className="font-mono text-[11px] text-muted">
               {r.item_code}{r.category_name ? ` · ${r.category_name}` : ""}
             </div>
-            <CombinationTag value={r} className="mt-1" />
           </div>
         </div>
       ),
+    },
+    {
+      // Its own column (2026-12-13): one lot holding two brands is two rows, and
+      // without this they were two identical-looking rows of different quantities.
+      key: "brand",
+      header: "Brand",
+      render: (r) => <BrandCell value={r} />,
     },
     {
       key: "location",
@@ -747,6 +767,12 @@ export function StockBalanceView() {
         onClear={clear}
         active={activeFilters}
       >
+        <ItemBrandFilters
+          itemId={itemId}
+          onItem={(v) => { setItemId(v); setPage(1); }}
+          brandId={brandId}
+          onBrand={(v) => { setBrandId(v); setPage(1); }}
+        />
         <FilterSelect
           value={warehouseId}
           onChange={setWarehouseId}
@@ -826,6 +852,7 @@ export function StockBalanceView() {
         <div className="flex rounded-full bg-content2 p-1" role="tablist" aria-label="Stock balance view">
           {([
             ["overview", "Item overview"],
+            ["brands", "Brand view"],
             ["lots", "Lot detail"],
           ] as const).map(([level, label]) => (
             <button
@@ -848,9 +875,14 @@ export function StockBalanceView() {
             One row per item at each point — open a card for its batches. Reserved shows here and inside.
           </span>
         )}
+        {balanceView === "brands" && (
+          <span className="text-[11px] text-muted">
+            One row per item, point and brand. An item's brand rows add up to its overview row.
+          </span>
+        )}
       </div>
 
-      {balanceView === "overview" ? (
+      {grouped ? (
         <div className="space-y-2.5">
           {groupsLoading && (
             <Card className="p-6 text-center text-sm text-muted">Reading the shelves…</Card>
@@ -861,7 +893,7 @@ export function StockBalanceView() {
             </Card>
           )}
           {groupRows.map((g) => {
-            const key = `${g.warehouse_id}:${g.item_id}`;
+            const key = `${g.warehouse_id}:${g.item_id}:${g.brand_id ?? "all"}:${g.variant_id ?? 0}:${g.model_id ?? 0}`;
             const open = expanded === key;
             const setAside = Math.max(0, (g.indent_held_qty ?? 0));
             const heldByOthers = Math.max(0, g.reserved_qty - setAside);
@@ -879,6 +911,7 @@ export function StockBalanceView() {
                     <span className="block font-mono text-[11px] text-muted">
                       {g.item_code}{g.category_name ? ` · ${g.category_name}` : ""}
                     </span>
+                    {balanceView === "brands" && <BrandCell value={g} className="mt-1" />}
                     <span className="mt-0.5 flex items-center gap-1 text-[11px] text-muted">
                       <MapPin size={12} className="shrink-0" />
                       <span className="truncate">{g.warehouse_name}</span>
@@ -906,6 +939,23 @@ export function StockBalanceView() {
                     {heldByOthers > 0 && <div className="bg-warn/70" style={{ width: `${100 - freePct}%` }} />}
                   </div>
                 </div>
+                {/* More than one brand of this item here: one press to see each,
+                    already narrowed to this item at this point. */}
+                {balanceView === "overview" && (g.brand_count ?? 0) > 1 && (
+                  <div className="px-4 pb-2 pt-1">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setItemId(String(g.item_id)); setWarehouseId(String(g.warehouse_id));
+                        setBalanceView("brands"); setPage(1); setExpanded(null);
+                      }}
+                      className="inline-flex min-h-8 items-center gap-1.5 rounded-full bg-brand-050 px-3 text-[11px] font-semibold text-brand ring-1 ring-brand/20 transition hover:bg-brand/10"
+                    >
+                      <TagIcon className="h-3 w-3" aria-hidden />
+                      {g.brand_count} brands — see each
+                    </button>
+                  </div>
+                )}
                 {open && (
                   <div className="space-y-2 border-t border-line/60 bg-content2/30 px-4 py-3">
                     <div className="grid grid-cols-3 gap-2">
@@ -986,6 +1036,7 @@ export function StockBalanceView() {
                   <Chip size="sm" variant="flat" color={s.color}>{s.label}</Chip>
                 </div>
                 <div className="font-mono text-[11px] text-muted">{r.item_code}</div>
+                <BrandCell value={r} />
                 <div className="text-xs text-muted">{r.warehouse_name} · {r.bin_code || "No bin"}</div>
                 <div className="text-xs text-muted">
                   Batch {r.batch_number || "—"} · {r.expiry_date ? `Expires ${r.expiry_date}` : "No expiry"}

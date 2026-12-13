@@ -802,6 +802,19 @@ async def _zero_stock_rows(db: AsyncSession, params: PageParams, *, item_id=None
     return {"items": rows, "total": total, "page": params.page, "size": params.size}
 
 
+def brand_filter(raw: str | None) -> list[int] | None:
+    """`?brand_ids=9,0` — the brands a stock screen is narrowed to (2026-12-13).
+
+    Several may be picked; `0` is stock booked in before brands were recorded ("No
+    brand"), which is its own row everywhere and must be pickable like any brand. Blank
+    or unparseable parts are dropped, so a stray comma narrows nothing by accident.
+    """
+    if not raw:
+        return None
+    ids = [int(part) for part in str(raw).split(",") if part.strip().isdigit()]
+    return ids or None
+
+
 async def _stock_query(db: AsyncSession, item_id: int | None = None,
                        warehouse_id: int | None = None, project_id: int | None = None,
                        bin_id: int | None = None, search: str | None = None,
@@ -810,7 +823,8 @@ async def _stock_query(db: AsyncSession, item_id: int | None = None,
                        expiry_status: str | None = None, expiry_from: date | None = None,
                        expiry_to: date | None = None, expired_in_last_days: int | None = None,
                        below_reorder: bool = False, *,
-                       stock_view: str | None = None, user=None):
+                       stock_view: str | None = None, user=None,
+                       brand_ids: list[int] | None = None):
     """Every filter the stock balance screen offers, applied once.
 
     The list and its KPI tiles have to agree, so they cannot each build their own
@@ -830,6 +844,10 @@ async def _stock_query(db: AsyncSession, item_id: int | None = None,
         stmt = stmt.where(Stock.bin_id == bin_id)
     if batch_no:
         stmt = stmt.where(Stock.batch_no.like(f"%{batch_no}%"))
+    if brand_ids:
+        # Indexed column on the lot row itself: no join, and every reader of this
+        # query — the grid, the grouped view and the tiles — narrows the same way.
+        stmt = stmt.where(Stock.brand_id.in_(brand_ids))
     # `include_zero` is the old boolean and still answers for callers that pass it;
     # `stock_view` supersedes it. The boolean could only ever ask one question, and
     # "there is none left" and "there is some but it is all spoken for" are different
@@ -900,8 +918,10 @@ async def list_stock(db: AsyncSession, params: PageParams, item_id: int | None =
                      expiry_status: str | None = None, expiry_from: date | None = None,
                      expiry_to: date | None = None, expired_in_last_days: int | None = None,
                      below_reorder: bool = False, *,
-                     stock_view: str | None = None, user=None) -> dict:
+                     stock_view: str | None = None, user=None,
+                     brand_ids: str | None = None) -> dict:
     """The stock balance grid."""
+    brands = brand_filter(brand_ids)
     if stock_view == "zero":
         # Master-driven: includes items that have never had a stk_balance row.
         return await _zero_stock_rows(
@@ -912,9 +932,15 @@ async def list_stock(db: AsyncSession, params: PageParams, item_id: int | None =
         db, item_id, warehouse_id, project_id, bin_id, search, category_id, batch_no,
         include_zero, expiring_in_days, expiry_status, expiry_from, expiry_to,
         expired_in_last_days, below_reorder, stock_view=stock_view, user=user,
+        brand_ids=brands,
     )
 
-    page = await paginate(db, stmt.order_by(Stock.item_name), params)
+    # One lot is one row per brand (2026-12-13): ordered so a lot's brands sit together
+    # — item, point, batch, location, then brand — and with the id last so a page
+    # boundary never splits ties differently twice.
+    page = await paginate(db, stmt.order_by(
+        Stock.item_name, Stock.warehouse_id, Stock.batch_id, Stock.bin_id,
+        Stock.brand_id, Stock.id), params)
 
     # Category and reorder level live on mst_items, not stk_balance. One lookup per
     # page fills the non-financial display fields.
@@ -957,8 +983,15 @@ async def list_stock_grouped(db: AsyncSession, params: PageParams,
                            category_id: int | None = None,
                            batch_no: str | None = None,
                            below_reorder: bool = False, *,
-                           stock_view: str | None = None, user=None) -> dict:
+                           stock_view: str | None = None, user=None,
+                           brand_ids: str | None = None,
+                           by_brand: bool = False) -> dict:
     """One row per item per point with the batches tucked inside the card.
+
+    `by_brand` (2026-12-13) is the Brand view: one row per item, point AND brand /
+    variant / model — "Mouse · Central WH · Logitech 6", "… · Dell 4" — whose rows add
+    up to the item overview's. Without it each row says how many brands it holds
+    (`brand_count`), so "2 brands" can be offered without a second request.
 
     The LOT list is the ledger truth; this is the READING list — "what do we
     have of this item here, how much is set aside, and in which batches". Lots
@@ -966,19 +999,28 @@ async def list_stock_grouped(db: AsyncSession, params: PageParams,
     (they are stock on the shelf), and the reserved face figure is the sum so a
     reservation moved by `place` can never read as disappeared.
     """
+    brands = brand_filter(brand_ids)
     lot = (await _stock_query(
         db, item_id, warehouse_id, project_id, None, search, category_id,
         batch_no, True, None, None, None, None, None, below_reorder,
-        stock_view="all", user=user)).subquery()
+        stock_view="all", user=user, brand_ids=brands)).subquery()
+    combo_cols = ((lot.c.brand_id, lot.c.variant_id, lot.c.model_id) if by_brand else ())
+    # Brands held, counted only over lots that still hold something — an emptied lot
+    # of a brand is history, not a brand on the shelf.
+    brand_count = func.count(func.distinct(case(
+        (lot.c.total_qty > 0, func.concat(lot.c.brand_id, "-", lot.c.variant_id, "-",
+                                          lot.c.model_id)))))
     groups = (select(lot.c.warehouse_id, lot.c.warehouse_name, lot.c.item_id,
                      lot.c.item_code, lot.c.item_name, lot.c.uom_code,
                      func.sum(lot.c.total_qty).label("total_qty"),
                      func.sum(lot.c.available_qty).label("available_qty"),
                      func.sum(lot.c.reserved_qty).label("reserved_qty"),
-                     func.count(lot.c.id).label("lots"))
+                     func.count(lot.c.id).label("lots"),
+                     brand_count.label("brand_count"),
+                     *combo_cols)
               .group_by(lot.c.warehouse_id, lot.c.warehouse_name, lot.c.item_id,
-                        lot.c.item_code, lot.c.item_name, lot.c.uom_code)
-              .order_by(lot.c.item_name))
+                        lot.c.item_code, lot.c.item_name, lot.c.uom_code, *combo_cols)
+              .order_by(lot.c.item_name, lot.c.warehouse_id, *combo_cols))
     # An item a point no longer holds is not a row of the stock balance — it only
     # appears on the "zero stock" view, which exists to list exactly those.
     if stock_view != "zero":
@@ -994,19 +1036,31 @@ async def list_stock_grouped(db: AsyncSession, params: PageParams,
         select(func.count()).select_from(groups.subquery())) or 0)
     page_rows = (await db.execute(
         groups.offset(params.offset).limit(params.size))).all()
-    keys = [(int(r[0]), int(r[2])) for r in page_rows]
+    # A row is (point, item) — or (point, item, brand, variant, model) in the Brand view.
+    def row_key(r) -> tuple:
+        return ((int(r[0]), int(r[2]), int(r[11] or 0), int(r[12] or 0), int(r[13] or 0))
+                if by_brand else (int(r[0]), int(r[2])))
+
+    def lot_key(row) -> tuple:
+        return ((int(row.warehouse_id), int(row.item_id), int(row.brand_id or 0),
+                 int(row.variant_id or 0), int(row.model_id or 0))
+                if by_brand else (int(row.warehouse_id), int(row.item_id)))
+
+    keys = [row_key(r) for r in page_rows]
     lots_by_key: dict[tuple[int, int], list] = {k: [] for k in keys}
     held_by_key: dict[tuple[int, int], Decimal] = {k: Decimal("0") for k in keys}
     if keys:
         wh_ids = {k[0] for k in keys}
         item_ids = {k[1] for k in keys}
-        lot_rows = (await db.execute(
-            select(Stock).where(Stock.warehouse_id.in_(wh_ids),
-                                Stock.item_id.in_(item_ids)))).scalars().all()
+        lot_stmt = select(Stock).where(Stock.warehouse_id.in_(wh_ids),
+                                       Stock.item_id.in_(item_ids))
+        if brands:
+            lot_stmt = lot_stmt.where(Stock.brand_id.in_(brands))
+        lot_rows = (await db.execute(lot_stmt)).scalars().all()
         wanted = set(keys)
         lot_ids: list[int] = []
         for row in lot_rows:
-            key = (int(row.warehouse_id), int(row.item_id))
+            key = lot_key(row)
             if key in wanted:
                 lots_by_key[key].append(row)
                 lot_ids.append(int(row.id))
@@ -1015,7 +1069,7 @@ async def list_stock_grouped(db: AsyncSession, params: PageParams,
         for stock_id, qty in held.items():
             row = stock_by_id.get(int(stock_id))
             if row is not None:
-                key = (int(row.warehouse_id), int(row.item_id))
+                key = lot_key(row)
                 held_by_key[key] = held_by_key.get(key, Decimal("0")) + qty
     item_ids = {k[1] for k in keys}
     meta: dict = {}
@@ -1026,8 +1080,10 @@ async def list_stock_grouped(db: AsyncSession, params: PageParams,
         meta = {c[0]: c for c in cols}
         await _fill_uom_names_for_groups(db, item_ids)
     items = []
-    for (wh_id, wh_name, it_id, it_code, it_name, uom, tot, avl, res, lotn) in page_rows:
-        key = (int(wh_id), int(it_id))
+    for page_row in page_rows:
+        (wh_id, wh_name, it_id, it_code, it_name, uom, tot, avl, res, lotn,
+         brands_held) = page_row[:11]
+        key = row_key(page_row)
         batches: dict[int, dict] = {}
         live_lots = 0
         for row in lots_by_key.get(key, []):
@@ -1062,6 +1118,10 @@ async def list_stock_grouped(db: AsyncSession, params: PageParams,
             "reserved_qty": float(res or 0),
             "indent_held_qty": float(held_by_key.get(key, Decimal("0"))),
             "lots": live_lots if stock_view != "zero" else int(lotn or 0),
+            "brand_count": int(brands_held or 0),
+            # The Brand view's own combination; absent on the item overview.
+            **({"brand_id": key[2], "variant_id": key[3], "model_id": key[4],
+                "no_brand": not key[2]} if by_brand else {}),
             # Reserved is stated ONCE, for the whole item at this point: an indent
             # sets aside a quantity, never a batch — the batch is picked FEFO at issue —
             # so a per-batch reserved figure would only say where the bookkeeping sits.
@@ -1074,6 +1134,11 @@ async def list_stock_grouped(db: AsyncSession, params: PageParams,
                 "indent_held_qty": 0.0, "bins": len(b["bins"]),
                 "bin_codes": b["bin_codes"]} for b in batch_rows],
         })
+    if by_brand:
+        await fill_combination_names(db, items)
+        for row in items:
+            if not row["brand_id"]:
+                row["brand_name"] = "No brand"
     return {"items": items, "total": total, "page": params.page, "size": params.size}
 
 
@@ -1234,7 +1299,8 @@ async def stock_summary(db: AsyncSession, item_id: int | None = None,
                         expiry_to: date | None = None,
                         expired_in_last_days: int | None = None,
                         below_reorder: bool = False, *,
-                        stock_view: str | None = None, user=None) -> dict:
+                        stock_view: str | None = None, user=None,
+                        brand_ids: str | None = None) -> dict:
     """The four tiles above the stock balance grid, counted over every matching row.
 
     Same filters as `list_stock`, no LIMIT. The browser cannot do this: it only ever
@@ -1263,6 +1329,7 @@ async def stock_summary(db: AsyncSession, item_id: int | None = None,
         db, item_id, warehouse_id, project_id, bin_id, search, category_id, batch_no,
         include_zero, expiring_in_days, expiry_status, expiry_from, expiry_to,
         expired_in_last_days, below_reorder, stock_view=stock_view, user=user,
+        brand_ids=brand_filter(brand_ids),
     )
     rows = stmt.subquery()
     today_date = utcnow().date()
@@ -1336,9 +1403,10 @@ async def _movement_query(db: AsyncSession, item_id: int | None = None,
                           warehouse_id: int | None = None, direction: str | None = None,
                           ref_type: str | None = None, search: str | None = None,
                           date_from: date | None = None, date_to: date | None = None,
-                          user=None):
+                          user=None, brand_ids: str | None = None):
     """The stock ledger's filters. Same story as `_stock_query` — one WHERE clause,
     shared by the page and by the totals above it."""
+    brands = brand_filter(brand_ids)
     warehouse_ids = await _scoped_warehouse_ids(db, user, warehouse_id)
     stmt = _apply_warehouse_scope(
         select(StockMovement), StockMovement.warehouse_id, warehouse_ids,
@@ -1348,6 +1416,9 @@ async def _movement_query(db: AsyncSession, item_id: int | None = None,
         stmt = stmt.where(StockMovement.bin_id.in_(floor_locations))
     if item_id is not None:
         stmt = stmt.where(StockMovement.item_id == item_id)
+    if brands:
+        # Which brand MOVED — written on the ledger row by `move_stock` (2026-10-23).
+        stmt = stmt.where(StockMovement.brand_id.in_(brands))
     if direction:
         stmt = stmt.where(StockMovement.direction == direction)
     if ref_type:
@@ -1373,10 +1444,12 @@ async def list_movements(db: AsyncSession, params: PageParams,
                          item_id: int | None = None, warehouse_id: int | None = None,
                          direction: str | None = None, ref_type: str | None = None,
                          search: str | None = None, date_from: date | None = None,
-                         date_to: date | None = None, user=None) -> dict:
+                         date_to: date | None = None, user=None,
+                         brand_ids: str | None = None) -> dict:
     """The stock ledger."""
     stmt = await _movement_query(db, item_id, warehouse_id, direction, ref_type,
-                                 search, date_from, date_to, user=user)
+                                 search, date_from, date_to, user=user,
+                                 brand_ids=brand_ids)
     # BY `id`, NEVER by `created_at`. Two independent reasons, and the first one is not
     # what it looks like:
     #
@@ -1476,6 +1549,8 @@ async def list_movements(db: AsyncSession, params: PageParams,
                 row.asset_code = code or asset
             else:
                 row.consumable_code = code or consumable
+    # Which brand moved (2026-12-13): three small lookups for the page, never per row.
+    await fill_combination_names(db, page["items"])
     return page
 
 
@@ -1483,10 +1558,11 @@ async def movement_summary(db: AsyncSession, item_id: int | None = None,
                            warehouse_id: int | None = None, direction: str | None = None,
                            ref_type: str | None = None, search: str | None = None,
                            date_from: date | None = None, date_to: date | None = None,
-                           user=None) -> dict:
+                           user=None, brand_ids: str | None = None) -> dict:
     """Movements / total in / total out over the whole filtered ledger, not one page."""
     stmt = await _movement_query(db, item_id, warehouse_id, direction, ref_type,
-                                 search, date_from, date_to, user=user)
+                                 search, date_from, date_to, user=user,
+                                 brand_ids=brand_ids)
     rows = stmt.subquery()
     in_qty = func.sum(case((rows.c.direction == StockDirection.IN.value, rows.c.quantity), else_=0))
     out_qty = func.sum(case((rows.c.direction == StockDirection.OUT.value, rows.c.quantity), else_=0))

@@ -153,6 +153,10 @@ export interface StockBalanceFilter {
   expiry_from?: string;
   expiry_to?: string;
   expired_in_last_days?: number;
+  /** Brands to narrow to, comma-separated ids; "0" = stock with no brand recorded. */
+  brand_ids?: string;
+  /** The Brand view (2026-12-13): one grouped row per item, point AND brand. */
+  by_brand?: boolean;
   page?: number;
   size?: number;
 }
@@ -185,6 +189,16 @@ export interface StockGroupRow {
   reserved_qty: number;
   indent_held_qty?: number;
   lots: number;
+  /** How many brands / variants / models this item holds here (2026-12-13). */
+  brand_count?: number;
+  /** The Brand view's own combination; absent on the item overview. */
+  brand_id?: number | null;
+  variant_id?: number | null;
+  model_id?: number | null;
+  brand_name?: string | null;
+  variant_name?: string | null;
+  model_name?: string | null;
+  no_brand?: boolean | null;
   batches: StockGroupBatch[];
 }
 
@@ -295,6 +309,13 @@ export interface StockAdjustmentInput {
 }
 
 export interface StockLedgerItem {
+  /** Which brand / variant / model moved (2026-12-13); 0 = no brand recorded. */
+  brand_id?: number;
+  variant_id?: number;
+  model_id?: number;
+  brand_name?: string | null;
+  variant_name?: string | null;
+  model_name?: string | null;
   id: number;
   transaction_date: string;
   transaction_no: string;
@@ -341,6 +362,8 @@ export interface StockLedgerItem {
 /** Mirrors the query params GET /api/stock/movements actually accepts. */
 export interface StockLedgerFilter {
   item_id?: number | string;
+  /** Brands to narrow to, comma-separated ids; "0" = stock with no brand recorded. */
+  brand_ids?: string;
   warehouse_id?: number | string;
   direction?: string;
   ref_type?: string;
@@ -502,6 +525,12 @@ export interface FloorAccess {
 
 /** Exactly what GET /api/stock/movements returns -- the live stk_ledger columns. */
 export interface MovementRow {
+  brand_id?: number;
+  variant_id?: number;
+  model_id?: number;
+  brand_name?: string | null;
+  variant_name?: string | null;
+  model_name?: string | null;
   id: number;
   warehouse_id: number;
   warehouse_name?: string | null;

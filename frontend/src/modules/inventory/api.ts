@@ -69,7 +69,17 @@ const num = (v: unknown): number => Number(v ?? 0);
  * reorder level and cost are not stk_balance columns; the backend fills them from
  * mst_items on the way out (service.list_stock).
  */
+/** A row's brand / variant / model, carried as it came. Both mappers below dropped it
+ *  until 2026-12-13, which is why two brands of one lot read as two identical rows. */
+const comboOf = (r: Pick<StockRow, "brand_id" | "variant_id" | "model_id" | "brand_name"
+                          | "variant_name" | "model_name">) => ({
+  brand_id: r.brand_id ?? 0, variant_id: r.variant_id ?? 0, model_id: r.model_id ?? 0,
+  brand_name: r.brand_name ?? null, variant_name: r.variant_name ?? null,
+  model_name: r.model_name ?? null,
+});
+
 const toBalance = (r: StockRow): StockBalanceItem => ({
+  ...comboOf(r),
   id: r.id,
   item_id: r.item_id,
   item_code: r.item_code ?? "",
@@ -112,6 +122,7 @@ const toBalance = (r: StockRow): StockBalanceItem => ({
 
 /** stk_ledger -> the shape the ledger view reads. One row is IN or OUT, never both. */
 const toLedger = (r: MovementRow): StockLedgerItem => ({
+  ...comboOf(r),
   id: r.id,
   transaction_date: r.created_at,
   transaction_no: r.ref_no ?? String(r.id),
@@ -354,6 +365,7 @@ export const getStockBalances = (params?: StockBalanceFilter) =>
         expiry_from: params?.expiry_from,
         expiry_to: params?.expiry_to,
         expired_in_last_days: params?.expired_in_last_days,
+        brand_ids: params?.brand_ids,
         page: params?.page ?? 1,
         size: params?.size ?? 20,
       }),
@@ -378,6 +390,8 @@ export const getStockGroups = (params?: StockBalanceFilter) =>
         expiry_from: params?.expiry_from,
         expiry_to: params?.expiry_to,
         expired_in_last_days: params?.expired_in_last_days,
+        brand_ids: params?.brand_ids,
+        by_brand: params?.by_brand || undefined,
         page: params?.page ?? 1,
         size: params?.size ?? 20,
       }),
@@ -395,6 +409,7 @@ export const getStockLedger = (params?: StockLedgerFilter) =>
         search: params?.search?.trim(),
         date_from: params?.date_from,
         date_to: params?.date_to,
+        brand_ids: params?.brand_ids,
         page: params?.page ?? 1,
         size: params?.size ?? 20,
       }),
@@ -422,6 +437,7 @@ export const getStockSummary = (params?: StockBalanceFilter) =>
         expiry_from: params?.expiry_from,
         expiry_to: params?.expiry_to,
         expired_in_last_days: params?.expired_in_last_days,
+        brand_ids: params?.brand_ids,
       }),
     })
     .then((r) => r.data);
@@ -437,6 +453,7 @@ export const getStockLedgerSummary = (params?: StockLedgerFilter) =>
         search: params?.search?.trim(),
         date_from: params?.date_from,
         date_to: params?.date_to,
+        brand_ids: params?.brand_ids,
       }),
     })
     .then((r) => r.data);
@@ -986,3 +1003,7 @@ export function mergeWarranty(a?: LotWarranty, b?: LotWarranty): LotWarranty | u
     next_end: ends.sort()[0] ?? null,
   };
 }
+
+/** Every brand in the masters, for the brand filter when no item is picked. */
+export const getBrandOptions = () =>
+  getEvery<{ id: number; name: string; code?: string | null; is_active?: boolean }>("/api/brands");

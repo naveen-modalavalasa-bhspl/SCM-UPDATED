@@ -39,13 +39,15 @@ async def list_stock(params: PageParams = Depends(), item_id: int | None = None,
                      expiry_status: str | None = None, expiry_from: date | None = None,
                      expiry_to: date | None = None, expired_in_last_days: int | None = None,
                      below_reorder: bool = False, stock_view: str | None = None,
+                     brand_ids: str | None = None,
                      db: AsyncSession = Depends(get_db),
                      user=Depends(require_permission(perms.STOCK_VIEW))):
     return await service.list_stock(db, params, item_id, warehouse_id, project_id,
                                     bin_id, search, category_id, batch_no,
                                     include_zero, expiring_in_days, expiry_status,
                                     expiry_from, expiry_to, expired_in_last_days,
-                                    below_reorder, stock_view=stock_view, user=user)
+                                    below_reorder, stock_view=stock_view, user=user,
+                                    brand_ids=brand_ids)
 
 
 @stock_router.get("/grouped", response_model=Page[StockGroupRow])
@@ -53,14 +55,17 @@ async def list_stock_grouped(params: PageParams = Depends(), item_id: int | None
                              warehouse_id: int | None = None, project_id: int | None = None,
                              search: str | None = None, category_id: int | None = None,
                              batch_no: str | None = None, below_reorder: bool = False,
-                             stock_view: str | None = None,
+                             stock_view: str | None = None, brand_ids: str | None = None,
+                             by_brand: bool = False,
                              db: AsyncSession = Depends(get_db),
                              user=Depends(require_permission(perms.STOCK_VIEW))):
-    """One card per item per point with batches inside — the reading list."""
+    """One card per item per point with batches inside — the reading list.
+    `by_brand=true` is the Brand view: one row per item, point and brand."""
     return await service.list_stock_grouped(db, params, item_id, warehouse_id,
                                             project_id, search, category_id,
                                             batch_no, below_reorder,
-                                            stock_view=stock_view, user=user)
+                                            stock_view=stock_view, user=user,
+                                            brand_ids=brand_ids, by_brand=by_brand)
 
 
 @stock_router.get("/summary", response_model=StockSummaryOut)
@@ -72,13 +77,15 @@ async def stock_summary(item_id: int | None = None,
                         expiry_status: str | None = None, expiry_from: date | None = None,
                         expiry_to: date | None = None, expired_in_last_days: int | None = None,
                         below_reorder: bool = False, stock_view: str | None = None,
+                        brand_ids: str | None = None,
                         db: AsyncSession = Depends(get_db),
                         user=Depends(require_permission(perms.STOCK_VIEW))):
     return await service.stock_summary(db, item_id, warehouse_id, project_id,
                                        bin_id, search, category_id, batch_no,
                                        include_zero, expiring_in_days, expiry_status,
                                        expiry_from, expiry_to, expired_in_last_days,
-                                       below_reorder, stock_view=stock_view, user=user)
+                                       below_reorder, stock_view=stock_view, user=user,
+                                       brand_ids=brand_ids)
 
 
 @stock_router.get("/movements", response_model=Page[MovementRow])
@@ -86,10 +93,12 @@ async def movements(params: PageParams = Depends(), item_id: int | None = None,
                     warehouse_id: int | None = None, direction: str | None = None,
                     ref_type: str | None = None, search: str | None = None,
                     date_from: date | None = None, date_to: date | None = None,
+                    brand_ids: str | None = None,
                     db: AsyncSession = Depends(get_db),
                     user=Depends(require_permission(perms.STOCK_VIEW))):
     return await service.list_movements(db, params, item_id, warehouse_id, direction,
-                                        ref_type, search, date_from, date_to, user=user)
+                                        ref_type, search, date_from, date_to, user=user,
+                                        brand_ids=brand_ids)
 
 
 @stock_router.get("/movements/summary", response_model=MovementSummaryOut)
@@ -97,10 +106,12 @@ async def movement_summary(item_id: int | None = None,
                            warehouse_id: int | None = None, direction: str | None = None,
                            ref_type: str | None = None, search: str | None = None,
                            date_from: date | None = None, date_to: date | None = None,
+                           brand_ids: str | None = None,
                            db: AsyncSession = Depends(get_db),
                            user=Depends(require_permission(perms.STOCK_VIEW))):
     return await service.movement_summary(db, item_id, warehouse_id, direction,
-                                          ref_type, search, date_from, date_to, user=user)
+                                          ref_type, search, date_from, date_to, user=user,
+                                          brand_ids=brand_ids)
 
 
 @stock_router.post("/transfer", status_code=204)

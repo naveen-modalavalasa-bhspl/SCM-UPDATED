@@ -123,6 +123,14 @@ class MovementRow(BaseModel):
     # put-away lot showed a dash for Serial / IMEI and Asset Code.
     bin_id: int | None = None
     batch_id: int | None = None
+    # Which brand / variant / model moved (2026-12-13). 0 = stock with no brand
+    # recorded, shown as "No brand".
+    brand_id: int = 0
+    variant_id: int = 0
+    model_id: int = 0
+    brand_name: str | None = None
+    variant_name: str | None = None
+    model_name: str | None = None
     ref_type: str | None = None
     ref_no: str | None = None
     created_by_name: str | None = None
@@ -190,6 +198,17 @@ class StockGroupRow(BaseModel):
     reserved_qty: float = 0
     indent_held_qty: float = 0
     lots: int = 0
+    #: How many brands / variants / models this item holds here (2026-12-13) — the
+    #: "2 brands" on the item overview, which opens the Brand view on this item.
+    brand_count: int = 0
+    #: The Brand view's own combination (`?by_brand=true`); 0 = no brand recorded.
+    brand_id: int | None = None
+    variant_id: int | None = None
+    model_id: int | None = None
+    brand_name: str | None = None
+    variant_name: str | None = None
+    model_name: str | None = None
+    no_brand: bool | None = None
     batches: list[StockGroupBatch] = []
 
 

@@ -17,6 +17,8 @@ import type { SerialSummaryRow, StockLedgerItem, UnitCodeRow } from "../types";
 import { useDebouncedValue } from "../hooks/useDebouncedValue";
 import { fmtDate, fmtTime } from "@/shared/datetime";
 import { TONE_BLUE } from "@/shared/components/tones";
+import { ItemBrandFilters } from "./ItemBrandFilters";
+import { BrandCell, brandWords } from "./BrandCell";
 
 /**
  * stk_ledger.ref_type — every value that actually reaches the table.
@@ -86,6 +88,8 @@ export function StockLedgerView() {
   const [params] = useSearchParams();
   const [search, setSearch] = useState("");
   const [itemId, setItemId] = useState(params.get("item_id") ?? "");
+  // Which brand moved (2026-12-13). "0" = stock with no brand recorded.
+  const [brandId, setBrandId] = useState(params.get("brand_id") ?? "");
   const [warehouseId, setWarehouseId] = useState("");
   const [refType, setRefType] = useState("");
   const [direction, setDirection] = useState("");
@@ -107,6 +111,7 @@ export function StockLedgerView() {
 
   const filters = {
     search: debouncedSearch, item_id: itemId, warehouse_id: warehouseId,
+    brand_ids: brandId || undefined,
     ref_type: refType, direction, date_from: dateFrom, date_to: dateTo,
     page, size,
   };
@@ -245,20 +250,22 @@ export function StockLedgerView() {
     label: r.warehouse_name,
   });
 
-  const activeFilters = [search, itemId, warehouseId, refType, direction, dateFrom, dateTo].filter(Boolean).length;
+  const activeFilters = [search, itemId, brandId, warehouseId, refType, direction, dateFrom, dateTo]
+    .filter(Boolean).length;
 
   const clear = () => {
-    setSearch(""); setItemId(""); setWarehouseId("");
+    setSearch(""); setItemId(""); setBrandId(""); setWarehouseId("");
     setRefType(""); setDirection(""); setDateFrom(""); setDateTo("");
     setPage(1);
   };
 
   const exportCsv = () => {
-    const header = ["Date", "Reference", "Type", "Item Code", "Item", "Warehouse", "Batch",
+    const header = ["Date", "Reference", "Type", "Item Code", "Item", "Brand", "Warehouse", "Batch",
                     "Serial / IMEI", "Asset Code", "Consumable Code",
                     "In", "Out", "Balance", "Rate", "Value", "By"];
     const body = rows.map((r) => [
       r.transaction_date, r.transaction_no, r.transaction_type, r.item_code, r.item_name,
+      brandWords(r),
       // A column each, and every value in it — not the one the cell has room for.
       r.warehouse_name, r.batch_number,
       // The movement's own units first — the export must say the same thing the
@@ -369,6 +376,13 @@ export function StockLedgerView() {
           </div>
         </div>
       ),
+    },
+    {
+      // Which brand MOVED (2026-12-13) — so an indent that asked for Logitech and was
+      // given Dell reads "Dell" on the issue's own row.
+      key: "brand",
+      header: "Brand",
+      render: (r) => <BrandCell value={r} />,
     },
     {
       key: "where",
@@ -520,6 +534,12 @@ export function StockLedgerView() {
         onClear={clear}
         active={activeFilters}
       >
+        <ItemBrandFilters
+          itemId={itemId}
+          onItem={(v) => { setItemId(v); setPage(1); }}
+          brandId={brandId}
+          onBrand={(v) => { setBrandId(v); setPage(1); }}
+        />
         <FilterSelect
           value={warehouseId}
           onChange={setWarehouseId}
@@ -582,6 +602,7 @@ export function StockLedgerView() {
                 <Chip size="sm" variant="flat">{r.transaction_type}</Chip>
               </div>
               <div className="font-mono text-[11px] text-muted">{r.transaction_no}</div>
+              <BrandCell value={r} />
               <div className="flex gap-4 text-sm">
                 {r.in_qty > 0 && <span className="rounded-md bg-ok-bg px-2 py-0.5 font-semibold text-ok">+{r.in_qty}</span>}
                 {r.out_qty > 0 && <span className="rounded-md bg-bad-bg px-2 py-0.5 font-semibold text-bad">−{r.out_qty}</span>}
