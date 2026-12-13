@@ -42,6 +42,7 @@ import type {
   IssueItemWrite,
 } from "../types";
 import { CombinationTag } from "@/shared/combination";
+import { packedTwice, unitKey, unitsElsewhere } from "../unitKeys";
 
 const PACKAGE_TYPES = [
   { value: "BOX", label: "Box" },
@@ -828,20 +829,9 @@ export default function ConsignmentForm() {
     return map;
   }, [packages]);
 
-  const selectedSerials = useMemo(() => {
-    const map = new Map<string, number>();
-    const duplicates = new Set<string>();
-    packages.forEach((pkg) => {
-      pkg.items.forEach((line) => {
-        line.serial_numbers?.forEach((serial) => {
-          const count = map.get(serial) ?? 0;
-          if (count > 0) duplicates.add(serial);
-          map.set(serial, count + 1);
-        });
-      });
-    });
-    return { map, duplicates };
-  }, [packages]);
+  /** Codes packed in two cartons — counted per ITEM (`unitKeys.ts`): a phone and its
+   *  charger may both be A1001, and that is two units, not one packed twice. */
+  const selectedSerials = useMemo(() => ({ duplicates: packedTwice(packages) }), [packages]);
 
   const lineProgress = useMemo(() => {
     const rows = new Map<string, { issued: number; packed: number; line: IssueDispatchSourceItem }>();
@@ -913,7 +903,8 @@ export default function ConsignmentForm() {
         issues.push(`${itemLabel(line)} packed ${fmtQty(packed)} of ${fmtQty(issued)}.`);
       }
     });
-    selectedSerials.duplicates.forEach((serial) => issues.push(`${serial} is selected in more than one package.`));
+    selectedSerials.duplicates.forEach(({ code, item }) =>
+      issues.push(`${code} (${item}) is selected in more than one package.`));
     return Array.from(new Set(issues));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [allocation, form.expected_delivery, form.expected_delivery_from, form.dispatch_date, form.issue_id, lineProgress, packages, selectedSerials, sourceMode]);
@@ -994,12 +985,10 @@ export default function ConsignmentForm() {
   const freeCodes = (
     rows: PackageDraft[], packageIndex: number, sourceLine: IssueDispatchSourceItem,
   ) => {
-    const used = new Set<string>();
-    rows.forEach((pkg, index) => pkg.items.forEach((line) => {
-      if (index === packageIndex && lineKey(line) === lineKey(sourceLine)) return;
-      line.serial_numbers?.forEach((code) => used.add(code.toLowerCase()));
-    }));
-    return (sourceLine.serial_numbers ?? []).filter((code) => !used.has(code.toLowerCase()));
+    const used = unitsElsewhere(rows, (index, line) =>
+      index === packageIndex && lineKey(line as ConsignmentPackageItemWrite) === lineKey(sourceLine));
+    return (sourceLine.serial_numbers ?? []).filter(
+      (code) => !used.has(unitKey(sourceLine.item_id, code)));
   };
 
   /** The packages of a line no OTHER carton holds yet (2026-10-26). */
@@ -1136,18 +1125,13 @@ export default function ConsignmentForm() {
 
   const availableSerials = (target: SerialTarget) => {
     if (!target) return [];
-    const used = new Set<string>();
     const current = new Set(
       packageLine(packages[target.packageIndex], target.line)?.serial_numbers ?? [],
     );
-    packages.forEach((pkg, pkgIndex) => {
-      pkg.items.forEach((line) => {
-        if (pkgIndex === target.packageIndex && lineKey(line) === lineKey(target.line)) return;
-        line.serial_numbers?.forEach((serial) => used.add(serial.toLowerCase()));
-      });
-    });
+    const used = unitsElsewhere(packages, (pkgIndex, line) =>
+      pkgIndex === target.packageIndex && lineKey(line as ConsignmentPackageItemWrite) === lineKey(target.line));
     return (target.line.serial_numbers ?? []).filter(
-      (serial) => current.has(serial) || !used.has(serial.toLowerCase()),
+      (serial) => current.has(serial) || !used.has(unitKey(target.line.item_id, serial)),
     );
   };
 

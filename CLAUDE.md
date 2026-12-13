@@ -1551,6 +1551,27 @@ same day; migration `f4c6e8a0b2d4`):
 
 ---
 
+### A serial or IMEI is unique per ITEM, everywhere (2026-12-13)
+
+The GRN always accepted a phone and its charger both `A1001` (`_register_serials` checks
+per item). Everything after it looked units up by the code alone, so the second
+`A1001` was filed over the first. Now every lookup keys on `unit_key(item_id, code)`
+(`warehouse/service.py`; `unitKeys.ts` on screen):
+
+- `_issued_serial_index` / `_issue_available_qty_and_serials` — outward QC no longer
+  loses a unit; the packer is no longer told "not issued against".
+- `_apply_consignment_packages` — "already packed" is per item; the message names it.
+- `issue_dispatch_source` — IMEI per LINE: the charger never prints the phone's IMEI.
+- `dispatch_receipt_source` / `_group_dispatch_lines` — the receiving GRN gives each
+  item its own batch.
+- `ConsignmentForm` — duplicate warning and the pickers (`freeCodes`,
+  `availableSerials`) count per item; packing the phone's `A1001` leaves the charger's.
+- **GRN IMEI against the item's whole stock**, every point, as serials always were
+  (an ISSUED unit arriving on a transfer is the same unit landing, not a clash).
+
+Scan / QR lookup is deliberately unchanged (decided 2026-12-13). Tests:
+`warehouse/tests/test_item_wise_units.py`, `warehouse/tests/unitKeys.test.ts`.
+
 ## Running at scale, and the attachment rule (2026-09-03)
 
 Three read-only reviews (load rating, field readiness, security) rated the system at

@@ -1842,6 +1842,26 @@ async def _apply_receipt_lines(db: AsyncSession, receipt: m.Receipt,
                 raise ValidationError(
                     f"Line {index}: IMEI {duplicate} is already used for {item.code} in this GRN"
                 )
+            # And against the item's WHOLE stock, at every point (2026-12-13) — the
+            # same rule serials have always had above. It was checked inside this GRN
+            # only, so a handset already received last week was received again.
+            # Per ITEM: another item may carry the same number; a unit already ISSUED
+            # and in transit is the one this receipt lands, as with serials.
+            known = (await db.execute(select(
+                m.SerialNumber.imei, m.SerialNumber.warehouse_id,
+                m.SerialNumber.status).where(
+                m.SerialNumber.item_id == item.id,
+                func.lower(m.SerialNumber.imei).in_(normalized_imeis),
+                m.SerialNumber.is_active.is_(True),
+                *([m.SerialNumber.status == SerialStatus.AVAILABLE.value,
+                   m.SerialNumber.warehouse_id != receipt.warehouse_id]
+                  if inbound_transfer else []),
+            ).limit(1))).first()
+            if known is not None:
+                raise ValidationError(
+                    f"Line {index}: IMEI {known.imei} is already recorded for "
+                    f"{item.name or item.code} — {await _imei_holder(db, known)}. "
+                    "One IMEI is one handset: check the label and scan it again.")
             seen_for_item.update(normalized_imeis)
 
         # Batch and expiry were captured on every line and enforced on none, so a
@@ -3693,6 +3713,15 @@ async def _ensure_batch(db: AsyncSession, receipt: m.Receipt,
     db.add(batch)
     await db.flush()
     return batch
+
+
+async def _imei_holder(db: AsyncSession, row) -> str:
+    """'in stock at Central WH' / 'recorded at Central WH' — where a clashing IMEI is,
+    so the refusal sends the storekeeper to the handset rather than to a list."""
+    name = (await db.execute(select(Warehouse.name).where(
+        Warehouse.id == row.warehouse_id))).scalar_one_or_none() or "another point"
+    where = "in stock at" if row.status == SerialStatus.AVAILABLE.value else "recorded at"
+    return f"{where} {name}"
 
 
 async def _register_serials(
@@ -16691,10 +16720,27 @@ def _issue_serial_markers(issue_id: int) -> tuple[str, str]:
     return (_issue_serial_marker(issue_id), f"Issued by issue {issue_id}")
 
 
+UnitKey = tuple[int, str]
+"""`(item_id, code lowered)` — how a unit is named. A serial is unique within ITEM, never
+across items: a phone and its charger may both be `A1001`, and the GRN has always
+accepted that (`_register_serials` checks per item). Every lookup that keyed on the code
+alone filed the second item's unit over the first's (2026-12-13)."""
+
+
+def unit_key(item_id: int, code: str) -> UnitKey:
+    return (int(item_id), str(code).strip().lower())
+
+
 async def _issued_serial_index(
     db: AsyncSession,
     issue: m.MaterialIssue,
-) -> dict[str, m.SerialNumber]:
+) -> dict[UnitKey, m.SerialNumber]:
+    """Every unit this issue sent, filed under each of its names — PER ITEM.
+
+    Keyed `(item_id, code)`, never the code alone (2026-12-13): with a phone and a
+    charger both `A1001` on one issue, the code-only index kept one of them, so outward
+    QC lost a unit and the packer was told the other "is not issued against" the issue
+    that issued it."""
     rows = (await db.execute(
         select(m.SerialNumber).where(
             m.SerialNumber.warehouse_id == issue.warehouse_id,
@@ -16703,24 +16749,21 @@ async def _issued_serial_index(
             m.SerialNumber.is_active.is_(True),
         )
     )).scalars().all()
-    index = {}
+    index: dict[UnitKey, m.SerialNumber] = {}
     for row in rows:
-        if row.serial_number:
-            index[row.serial_number.lower()] = row
-        if row.asset_code:
-            index[row.asset_code.lower()] = row
-        if row.consumable_code:
-            index[row.consumable_code.lower()] = row
+        for code in (row.serial_number, row.asset_code, row.consumable_code):
+            if code:
+                index[unit_key(row.item_id, code)] = row
         # An IMEI-named line is accepted at QC and packed by its IMEI.
         if row.imei:
-            index.setdefault(row.imei.lower(), row)
+            index.setdefault(unit_key(row.item_id, row.imei), row)
     return index
 
 
 async def _issue_available_qty_and_serials(
     db: AsyncSession,
     issue: m.MaterialIssue
-) -> tuple[dict[tuple[int, int], Decimal], dict[str, m.SerialNumber]]:
+) -> tuple[dict[tuple[int, int], Decimal], dict[UnitKey, m.SerialNumber]]:
     issued_qty = _issue_qty_by_item_batch(issue)
     issued_serials = await _issued_serial_index(db, issue)
     
@@ -16734,7 +16777,7 @@ async def _issue_available_qty_and_serials(
         
         if inspection:
             accepted_qty: dict[tuple[int, int], Decimal] = {}
-            accepted_serials: set[str] = set()
+            accepted_serials: set[UnitKey] = set()
             
             insp_by_line = {
                 row.issue_item_id: row
@@ -16755,7 +16798,7 @@ async def _issue_available_qty_and_serials(
                     accepted_qty[key] = accepted_qty.get(key, ZERO) + _d(line.issued_qty)
                     for s_key, s_row in issued_serials.items():
                         if s_row.item_id == line.item_id and (not batch_id or s_row.batch_id == batch_id):
-                            accepted_serials.add(s_key.lower())
+                            accepted_serials.add(s_key)
                     continue
                 accepted_qty[key] = accepted_qty.get(key, ZERO) + _d(insp_item.accepted_qty)
 
@@ -16770,11 +16813,11 @@ async def _issue_available_qty_and_serials(
                     # A box code stands for the units inside it (2026-10-26).
                     for s in await box_codes.expand_box_codes(
                             db, list(passed_list), item_id=line.item_id):
-                        accepted_serials.add(s.lower())
+                        accepted_serials.add(unit_key(line.item_id, s))
                 else:
                     for s_key, s_row in issued_serials.items():
                         if s_row.item_id == insp_item.item_id and (not batch_id or s_row.batch_id == batch_id):
-                            accepted_serials.add(s_key.lower())
+                            accepted_serials.add(s_key)
                     
             issued_qty = accepted_qty
             issued_serials = {k: v for k, v in issued_serials.items() if k in accepted_serials}
@@ -16827,13 +16870,14 @@ async def _apply_consignment_packages(
     package_numbers: set[str] = set()
     barcodes: set[str] = set()
     packed_by_key: dict[tuple[int, int, int], Decimal] = {}
-    used_serials: set[str] = set()
+    #: Packed so far, per ITEM (2026-12-13) — see `UnitKey`.
+    used_serials: set[UnitKey] = set()
     issues_by_id = {issue.id: issue for issue in issues}
     if len(issues_by_id) != len(issues):
         raise ValidationError("The same material issue was selected more than once")
     default_issue_id = issues[0].id if len(issues) == 1 else None
     issued_by_key: dict[tuple[int, int, int], Decimal] = {}
-    issued_serials_by_issue: dict[int, dict[str, m.SerialNumber]] = {}
+    issued_serials_by_issue: dict[int, dict[UnitKey, m.SerialNumber]] = {}
     # Per issue LINE as well as per batch (2026-10-07): a row the screen names by its
     # issue line is held to THAT line's accepted quantity and THAT line's units, so a
     # batch split over two bays cannot be packed as two halves of one pile.
@@ -17041,20 +17085,21 @@ async def _apply_consignment_packages(
             source_mr_no = source_mr.get("mr_no")
             if is_serialized:
                 for serial in serials:
-                    lowered = serial.lower()
-                    if lowered in used_serials:
-                        raise ValidationError(f"Serial {serial} is already packed")
-                    issued_serials = issued_serials_by_issue[source_issue.id]
-                    serial_row = issued_serials.get(lowered)
-                    if not serial_row or serial_row.item_id != item.id:
+                    named = unit_key(item.id, serial)
+                    if named in used_serials:
                         raise ValidationError(
-                            f"Serial {serial} is not issued against {source_issue.issue_no}"
-                        )
+                            f"Serial {serial} ({item.name or item.code}) is already packed")
+                    issued_serials = issued_serials_by_issue[source_issue.id]
+                    serial_row = issued_serials.get(named)
+                    if not serial_row:
+                        raise ValidationError(
+                            f"Serial {serial} ({item.name or item.code}) is not issued "
+                            f"against {source_issue.issue_no}")
                     if batch_id != m.NO_BATCH and serial_row.batch_id != batch_id:
                         raise ValidationError(
-                            f"Serial {serial} is not in the selected batch"
-                        )
-                    used_serials.add(lowered)
+                            f"Serial {serial} ({item.name or item.code}) is not in the "
+                            "selected batch")
+                    used_serials.add(named)
                     dispatch.items.append(m.DispatchItem(
                         line_no=line_no,
                         package_id=package.id,
@@ -27654,15 +27699,20 @@ async def dispatch_receipt_source(
     batch_ids = {l.batch_id for l in dispatch.items
                  if l.batch_id and l.batch_id != m.NO_BATCH}
     # A serialised line names units, not a batch — the serial row knows its batch.
+    # Per ITEM (2026-12-13): looked up on the code alone, a charger `A1001` took the
+    # batch of the phone `A1001` travelling beside it.
     serials = [l.serial_no for l in dispatch.items if l.serial_no]
-    serial_batch: dict[str, int] = {}
+    serial_items = {l.item_id for l in dispatch.items if l.serial_no}
+    serial_batch: dict[UnitKey, int] = {}
     if serials:
-        for serial_no, batch_id in (await db.execute(
-            select(m.SerialNumber.serial_number, m.SerialNumber.batch_id)
-            .where(m.SerialNumber.serial_number.in_(serials))
+        for item_id, serial_no, batch_id in (await db.execute(
+            select(m.SerialNumber.item_id, m.SerialNumber.serial_number,
+                   m.SerialNumber.batch_id)
+            .where(m.SerialNumber.serial_number.in_(serials),
+                   m.SerialNumber.item_id.in_(serial_items))
         )).all():
             if batch_id and batch_id != m.NO_BATCH:
-                serial_batch[serial_no] = batch_id
+                serial_batch[unit_key(item_id, serial_no)] = batch_id
                 batch_ids.add(batch_id)
     batches = {b.id: b for b in (await db.execute(
         select(m.Batch).where(m.Batch.id.in_(batch_ids))
@@ -27758,7 +27808,7 @@ async def _receipt_lines_packed(db: AsyncSession, items: list[dict], *,
             row["pack_breakdown"] = merged["pack_breakdown"]
 
 
-def _group_dispatch_lines(lines, serial_batch: dict[str, int], batches: dict,
+def _group_dispatch_lines(lines, serial_batch: dict[UnitKey, int], batches: dict,
                           tracking: dict) -> list[dict]:
     """The consignment's lines, one row per item rather than one per unit.
 
@@ -27780,7 +27830,8 @@ def _group_dispatch_lines(lines, serial_batch: dict[str, int], batches: dict,
     for line in lines:
         batch_id = line.batch_id if (
             line.batch_id and line.batch_id != m.NO_BATCH
-        ) else serial_batch.get(line.serial_no or "")
+        ) else (serial_batch.get(unit_key(line.item_id, line.serial_no))
+                if line.serial_no else None)
         batch = batches.get(batch_id) if batch_id else None
         key = (line.item_id, batch_id or 0, line.batch_no or "", line.indent_id or 0,
                _combo3(getattr(line, "brand_id", 0), getattr(line, "variant_id", 0),
@@ -28698,18 +28749,21 @@ async def issue_dispatch_source(db: AsyncSession, issue_id: int) -> dict:
     # packer then saw codes on a row that never sent them. `_issue_units_by_line`
     # attributes each posted unit by the batch AND bay it left from.
     units_by_line = await _issue_units_by_line(db, issue)
-    imei_by_serial: dict[str, str] = {}
+    # Per LINE (2026-12-13), and so per item: one issue-wide map keyed on the code put a
+    # phone's IMEI on the charger that shares its serial.
+    imei_by_line: dict[int, dict[str, str]] = {}
     serials_by_line: dict[int, list[str]] = {}
     for line_id, rows in units_by_line.items():
         serials_by_line[line_id] = [row.serial_number for row in rows if row.serial_number]
         # Keyed on every name of the unit, so the consignment can print the IMEI beside
         # the unit it belongs to instead of the receiving point retyping it.
+        own = imei_by_line.setdefault(line_id, {})
         for row in rows:
             if not row.imei:
                 continue
             for key in (row.serial_number, row.asset_code, row.consumable_code):
                 if key:
-                    imei_by_serial[key] = row.imei
+                    own[key] = row.imei
 
     def _get_line_serials(line) -> list[str]:
         return serials_by_line.get(line.id, [])
@@ -28845,12 +28899,13 @@ async def issue_dispatch_source(db: AsyncSession, issue_id: int) -> dict:
                 "is_imei_tracked": (
                     bool(item_by_id[line.item_id].is_imei_tracked)
                     if line.item_id in item_by_id else False
-                ) or any(s in imei_by_serial for s in _get_accepted_serials(line)),
+                ) or any(s in imei_by_line.get(line.id, {})
+                         for s in _get_accepted_serials(line)),
                 "serial_numbers": _get_accepted_serials(line),
                 "imei_by_serial": {
-                    serial: imei_by_serial[serial]
+                    serial: imei_by_line[line.id][serial]
                     for serial in _get_accepted_serials(line)
-                    if serial in imei_by_serial
+                    if serial in imei_by_line.get(line.id, {})
                 },
                 "quantity": _d(qc_accepted.get(line.id, line.issued_qty)),
                 "rate": line.rate,
