@@ -1567,6 +1567,33 @@ The cycle approval screen shows the brand given and "Brand changed · asked for 
 Tests: `indents/tests/test_monthly_brand_change.py`, `inventory/tests/
 batch-demand-brand.test.tsx`.
 
+### Who may pick or change a brand is a permission per document (2026-12-13)
+
+`platform/rbac/brand_policy.py`. One code per document, filed in that document's own
+group on Settings › Roles: `indent.pick_brand`, `allocation.change_brand` (both
+allocation screens), `requisition.change_brand`, `rfq.change_brand` (RFQ lines and the
+buyer's quote change request), `po.change_brand` (every PO door, amendments too),
+`receipt.change_brand`, `issue.change_brand`, `return.change_brand`. Each INHERITS its
+document's create right on first insert — nobody lost a picker on the day it shipped.
+Consignment, outward QC and acknowledgement carry the issue's brand and choose none.
+
+- `assert_brand_allowed(carried, chosen)` is the ONE check, at the place each module
+  already decides a line's brand. Same as carried, or nothing named → fine; another
+  brand, or a brand where the document before said Any → only with the code. **What
+  fails silently if narrowed:** an EDIT must pass the line's previous brand as
+  `carried`/`previous`/`was`, or re-saving somebody else's pick is refused. System
+  doors (requisition from MRs, PO from a quotation, MR from a shortfall) pass no user.
+- Material requests have no code: no MR door names a brand (each line takes its
+  indent's), and a permission that controls nothing would only mislead an admin.
+- Suppliers have no roles: Company Settings › Buying › "Suppliers may offer another
+  brand" (`procurement.supplier_may_change_brand`, on by default) gates the
+  quotation, the counter-offer and the despatch note (`assert_supplier_brand`).
+- On screen `CombinationPicker permission="…"` shows the carried brand locked with a
+  reason. Hiding it is not security; the server refuses either way.
+
+Tests: `platform/rbac/tests/test_brand_policy.py`, `warehouse/tests/
+test_grn_brand_permission.py`, `shared/combination/CombinationPicker.permission.test.tsx`.
+
 ## Running at scale, and the attachment rule (2026-09-03)
 
 Three read-only reviews (load rating, field readiness, security) rated the system at
