@@ -11,8 +11,7 @@ import { packable, usePackOptions, type PackEntry } from "@/shared/packing";
 import { PackOrderRow, levelOf, packFor } from "./PackOrderRow";
 import {
   CombinationPicker, combinationKey, pickCombination, useCombinationOptions,
-  type CombinationValue,
-} from "@/shared/combination";
+  type CombinationValue, useMayPickBrand } from "@/shared/combination";
 
 /** One editable line. `rate` is optional — an RFQ asks for a price rather than
  *  stating one, so the same editor serves both with the column switched off. */
@@ -99,6 +98,8 @@ export function LinePicker({
   brandPermission?: string;
 }) {
   const toast = useToast();
+  // No brand section at all without the document's brand permission (2026-12-14).
+  const mayPickBrand = useMayPickBrand(brandPermission);
 
   const { data: items = [], isLoading } = useQuery({
     queryKey: ["procurement-items", "all"],
@@ -305,7 +306,7 @@ export function LinePicker({
             </button>
           </div>
           
-          {combosOf(line.item_id).length > 0 && (
+          {mayPickBrand && combosOf(line.item_id).length > 0 && (
             <div className="sm:col-span-6">
               <Field label="Brand · variant · model">
                 <CombinationPicker

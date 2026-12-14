@@ -41,8 +41,7 @@ import { useAuth } from "@/shared/auth/AuthContext";
 import type { ItemOption, Receipt, ReceiptItemWrite, ReceiptWrite } from "../types";
 import { useMyPoint, usePointLabel } from "../usePointLabel";
 import {
-  CombinationPicker, CombinationTag, comboFrom, pickCombination, useCombinationOptions,
-} from "@/shared/combination";
+  CombinationPicker, CombinationTag, comboFrom, pickCombination, useCombinationOptions, useMayPickBrand } from "@/shared/combination";
 
 /**
  * One form for both a gate entry and a GRN — they are one `inb_receipts` row at two
@@ -151,6 +150,8 @@ const lifeDateLabel = (line?: Pick<ReceiptItemWrite, "is_asset"> | null) =>
   line?.is_asset ? "Warranty" : "Expiry";
 
 export default function ReceiptForm({ mode }: { mode: "GATE_ENTRY" | "PURCHASE" }) {
+  // No brand section without "receipt.change_brand" (2026-12-14) — see useMayPickBrand.
+  const mayPickBrand = useMayPickBrand("receipt.change_brand");
   const pointLabel = usePointLabel();
   const { id } = useParams();
   const nav = useNavigate();
@@ -1298,7 +1299,7 @@ export default function ReceiptForm({ mode }: { mode: "GATE_ENTRY" | "PURCHASE" 
             }}
             placeholder="Pick an item"
           />
-          {!!l.item_id && !!comboOptions.data?.[String(l.item_id)]?.length && (
+          {mayPickBrand && !!l.item_id && !!comboOptions.data?.[String(l.item_id)]?.length && (
             <div className="mt-2">
               <CombinationPicker
                 permission="receipt.change_brand"

@@ -1588,8 +1588,11 @@ Consignment, outward QC and acknowledgement carry the issue's brand and choose n
 - Suppliers have no roles: Company Settings › Buying › "Suppliers may offer another
   brand" (`procurement.supplier_may_change_brand`, on by default) gates the
   quotation, the counter-offer and the despatch note (`assert_supplier_brand`).
-- On screen `CombinationPicker permission="…"` shows the carried brand locked with a
-  reason. Hiding it is not security; the server refuses either way.
+- On screen, **no brand section at all** without the code (decided 2026-12-14 — not a
+  locked picker): each screen asks `useMayPickBrand(code)` before drawing its brand
+  label, column or box, and `CombinationPicker permission="…"` renders nothing as a
+  backstop. The line keeps the brand it carried. Hiding it is not security; the server
+  refuses either way. (Admins count as holding every code on screen — `isAdmin`.)
 
 Tests: `platform/rbac/tests/test_brand_policy.py`, `warehouse/tests/
 test_grn_brand_permission.py`, `shared/combination/CombinationPicker.permission.test.tsx`.

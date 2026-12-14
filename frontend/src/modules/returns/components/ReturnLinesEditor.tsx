@@ -4,8 +4,7 @@ import { Field, Input, Select } from "@/shared/components";
 import { ItemCombobox } from "@/modules/indents/components/ItemCombobox";
 import type { MyStockRow, ReturnLineWrite } from "../types";
 import {
-  CombinationPicker, combinationKey, inStockOptions, pickCombination, type CombinationValue,
-} from "@/shared/combination";
+  CombinationPicker, combinationKey, inStockOptions, pickCombination, type CombinationValue, useMayPickBrand } from "@/shared/combination";
 import { fmtQty, ladderFor, levelsFor, packable, usePackOptions } from "@/shared/packing";
 import { uomDecimals, useUomDecimals } from "@/shared/numberGuard";
 
@@ -98,6 +97,8 @@ export function ReturnLinesEditor({
   renderBelow?: (line: ReturnLineWrite, index: number,
                  holding: ReturnType<typeof holdingFor>) => ReactNode;
 }) {
+  // No brand section without "return.change_brand" (2026-12-14) — see useMayPickBrand.
+  const mayPickBrand = useMayPickBrand("return.change_brand");
   // Loads the per-UOM decimals table once and re-renders when it lands (isWholeUnit).
   useUomDecimals(stock[0]?.uom_code ?? null);
   // Which line last tried to pick an item that was already taken. Cleared on the next
@@ -223,7 +224,7 @@ export function ReturnLinesEditor({
                     placeholder="Type item code or name…"
                   />
                 </Field>
-                {combos.length > 0 && (
+                {mayPickBrand && combos.length > 0 && (
                   <div className="mt-2">
                     <CombinationPicker
                       permission="return.change_brand"

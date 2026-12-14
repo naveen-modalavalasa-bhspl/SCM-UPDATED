@@ -11,8 +11,7 @@ import { quantityProblem } from "@/shared/quantity";
 import type { Quotation, QuoteItem } from "../types";
 import {
   CombinationPicker, askedLabel, combinationKey, combinationLabel, comboFrom, comboPayload,
-  useCombinationOptions, type CombinationValue,
-} from "@/shared/combination";
+  useCombinationOptions, type CombinationValue, useMayPickBrand } from "@/shared/combination";
 
 const money = (n: number) =>
   `₹${n.toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
@@ -52,6 +51,8 @@ export function QuoteChangeRequestModal({ quote, onClose }: {
   quote: Quotation;
   onClose: () => void;
 }) {
+  // No brand section without "rfq.change_brand" (2026-12-14) — see useMayPickBrand.
+  const mayPickBrand = useMayPickBrand("rfq.change_brand");
   const toast = useToast();
   const queryClient = useQueryClient();
   const [reason, setReason] = useState("");
@@ -261,7 +262,7 @@ export function QuoteChangeRequestModal({ quote, onClose }: {
                         <>
                           {/* The brand (2026-10-26): what was asked, what was quoted,
                               and — if the buyer wants another — what to ask for now. */}
-                          {!!comboOptions.data?.[String(d.item.item_id)]?.length && (
+                          {mayPickBrand && !!comboOptions.data?.[String(d.item.item_id)]?.length && (
                             <div className="mt-2.5 rounded-md border border-line/70 bg-content1 p-2">
                               <div className="mb-1 flex flex-wrap items-center gap-x-3 gap-y-0.5 text-[10px] uppercase tracking-wide text-muted">
                                 <span>Brand</span>

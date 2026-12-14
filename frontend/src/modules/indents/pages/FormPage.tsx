@@ -31,8 +31,7 @@ import {
 } from "@/shared/packing";
 import {
   CombinationPicker, combinationKey, pickCombination, useCombinationOptions,
-  type CombinationValue,
-} from "@/shared/combination";
+  type CombinationValue, useMayPickBrand } from "@/shared/combination";
 
 interface Line {
   item_id: number | "";
@@ -123,6 +122,8 @@ function clearResolvedDuplicateErrors(lines: Line[]) {
 }
 
 export function IndentFormPage() {
+  // No brand section without "indent.pick_brand" (2026-12-14) — see useMayPickBrand.
+  const mayPickBrand = useMayPickBrand("indent.pick_brand");
   const nav = useNavigate();
   const [searchParams] = useSearchParams();
   const editParam = searchParams.get("edit");
@@ -711,7 +712,7 @@ export function IndentFormPage() {
                         </div>
                       );
                     })()}
-                    {!!rowCombos?.length && (
+                    {mayPickBrand && !!rowCombos?.length && (
                       <div className="mt-2 grid grid-cols-1 gap-3 sm:grid-cols-[1fr_120px_44px]">
                         <Field label="Brand · variant · model">
                           <CombinationPicker

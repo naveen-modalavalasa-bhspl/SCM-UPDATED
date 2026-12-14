@@ -3,7 +3,6 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Chip } from "@heroui/react";
 import { AlertTriangle, ChevronDown, ChevronRight, Plus, Send, Trash2 } from "lucide-react";
 import { Button, Can, Card, Input } from "@/shared/components";
-import { useAuth } from "@/shared/auth/AuthContext";
 import { LoadingRows } from "./PageStates";
 import { splitQuantity } from "@/shared/quantity";
 import { createAllocationsBatch, getBatchDemand } from "../api";
@@ -19,8 +18,7 @@ import type {
   AllocationDecision, BatchDemandItem, BatchDemandLine,
 } from "../types";
 import {
-  CombinationPicker, CombinationTag, combinationKey, combinationLabel, type CombinationValue,
-} from "@/shared/combination";
+  CombinationPicker, CombinationTag, combinationKey, combinationLabel, type CombinationValue, useMayPickBrand } from "@/shared/combination";
 import { askedFor, combosAt, freeOf, isSubstitute, picked, type ShelfLine } from "../allocationBrand";
 import { QuantityInput } from "@/shared/components/QuantityInput";
 
@@ -402,13 +400,13 @@ function BrandRowNotes({ item, split, onPick, onReason }: {
   onPick: (combo: CombinationValue) => void;
   onReason: (reason: string) => void;
 }) {
-  const { can } = useAuth();
-  if (!split.wh) return null;
+  // No brand section at all without the right (2026-12-14) — note included.
+  const mayPickBrand = useMayPickBrand("allocation.change_brand");
+  if (!mayPickBrand || !split.wh) return null;
   if (!picked(split.combo)) {
     const missing = askedMissingAt(item, split.wh);
     const here = combosAt(shelfOf(item), split.wh);
     if (!missing.length || !here.length) return null;
-    const mayChange = can("allocation.change_brand");
     return (
       <div role="note" className="basis-full rounded-xl border border-warn/30 bg-warn-bg/60 px-3 py-2 text-sm">
         <div className="flex items-start gap-2 text-ink">
@@ -416,13 +414,10 @@ function BrandRowNotes({ item, split, onPick, onReason }: {
           <span>
             No <strong>{missing.map((g) => combinationLabel(g.asked)).join(" or ")}</strong> free
             at this point for {missing.reduce((n, g) => n + g.lines, 0)} of these indents.
-            {mayChange
-              ? " Give another brand that is here:"
-              : ` ${here.map((o) => combinationLabel(o)).join(", ")} is here — giving it needs
-                 someone whose role may change brands when allocating.`}
+            {" Give another brand that is here:"}
           </span>
         </div>
-        {mayChange && <div className="mt-2 flex flex-wrap gap-2 pl-6">
+        <div className="mt-2 flex flex-wrap gap-2 pl-6">
           {here.map((option) => (
             <button
               key={option.id}
@@ -436,7 +431,7 @@ function BrandRowNotes({ item, split, onPick, onReason }: {
               </span>
             </button>
           ))}
-        </div>}
+        </div>
       </div>
     );
   }
@@ -482,6 +477,8 @@ function ItemRow({ item, plan, onChange }: {
   plan: ItemPlan;
   onChange: (next: ItemPlan) => void;
 }) {
+  // No brand section without "allocation.change_brand" (2026-12-14) — see useMayPickBrand.
+  const mayPickBrand = useMayPickBrand("allocation.change_brand");
   const [open, setOpen] = useState(false);
 
   const giving = planTotal(plan);
@@ -678,7 +675,7 @@ function ItemRow({ item, plan, onChange }: {
                 </div>
                 {/* The brand this row gives (2026-12-13) — the same picker, the same
                     in-stock list and the same rules as the single-indent screen. */}
-                {split.wh && combosAt(shelfOf(item), split.wh).length > 0 && (
+                {mayPickBrand && split.wh && combosAt(shelfOf(item), split.wh).length > 0 && (
                   <div className="w-64">
                     {i === 0 && (
                       <label className="mb-1 block text-[11px] font-semibold uppercase tracking-wide text-muted">

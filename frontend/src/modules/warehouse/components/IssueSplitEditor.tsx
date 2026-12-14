@@ -24,7 +24,7 @@ import { heldMix } from "../packPick";
 import type {
   IssueItemWrite, IssueStockSource, IssueTray, TrackingType, TrackingTypeMeta, UnitSupply,
 } from "../types";
-import { CombinationPicker, CombinationTag, inStockOptions, type CombinationValue } from "@/shared/combination";
+import { CombinationPicker, CombinationTag, inStockOptions, type CombinationValue, useMayPickBrand } from "@/shared/combination";
 
 /**
  * The Lines grid of a material issue: **one row per item, however many batches and
@@ -437,6 +437,8 @@ interface ItemProps {
 }
 
 function ItemRow(props: ItemProps) {
+  // No brand section without "issue.change_brand" (2026-12-14) — see useMayPickBrand.
+  const mayPickBrand = useMayPickBrand("issue.change_brand");
   const {
     group, sources, locked, unitMeta, sourcesReady, onAddPick, onRestore, onSetAsk,
     onRemoveGroup, renderItemPicker, hasSources, allSources, onSetCombination,
@@ -530,7 +532,7 @@ function ItemRow(props: ItemProps) {
               <div className="mt-0.5 break-words text-xs leading-5 text-muted">
                 {group.itemName ?? "—"}
               </div>
-              {comboChoices.length > 0 && !locked ? (
+              {comboChoices.length > 0 && !locked && mayPickBrand ? (
                 <div className="mt-2">
                   <CombinationPicker
                     permission="issue.change_brand"
@@ -540,7 +542,7 @@ function ItemRow(props: ItemProps) {
                     onChange={onSetCombination}
                   />
                 </div>
-              ) : (
+              ) : (locked || mayPickBrand) && (
                 <CombinationTag value={firstLine} className="mt-1.5" />
               )}
             </>

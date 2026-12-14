@@ -3,6 +3,12 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { describe, expect, it, vi } from "vitest";
 
+// The lines editor asks whether this login may pick a brand (2026-12-14); these run
+// as somebody who may, the way the other screen tests run.
+vi.mock("@/shared/auth/AuthContext", () => ({
+  useAuth: () => ({ can: () => true, isAdmin: false }),
+}));
+
 vi.mock("../api", () => ({
   returnsApi: {
     raiser: vi.fn().mockResolvedValue({

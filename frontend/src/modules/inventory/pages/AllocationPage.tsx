@@ -19,8 +19,7 @@ import { TONE_SUBMIT } from "@/shared/components/tones";
 import { TONE_MINT } from "@/shared/components/tones";
 import {
   CombinationPicker, CombinationTag, combinationKey, combinationLabel,
-  type CombinationValue,
-} from "@/shared/combination";
+  type CombinationValue, useMayPickBrand } from "@/shared/combination";
 
 /** One "give this much, out of this warehouse" row. A line can carry several. An Any
  *  line also says which brand / variant / model the row gives (2026-10-23). */
@@ -55,6 +54,8 @@ const TIER_CHIP: Record<string, string> = {
  * person write them.
  */
 export function AllocationPage() {
+  // No brand section without "allocation.change_brand" (2026-12-14) — see useMayPickBrand.
+  const mayPickBrand = useMayPickBrand("allocation.change_brand");
   const { indentId } = useParams();
   const id = Number(indentId);
   const nav = useNavigate();
@@ -509,7 +510,7 @@ export function AllocationPage() {
                             })}
                           />
                         </Field>
-                        {line.warehouses.some((w) => combosAt(line, String(w.warehouse_id)).length) && (
+                        {mayPickBrand && line.warehouses.some((w) => combosAt(line, String(w.warehouse_id)).length) && (
                           <Field label={i === 0 ? "Brand · variant · model" : ""}>
                             <CombinationPicker
                               permission="allocation.change_brand"
